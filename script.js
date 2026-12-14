@@ -1,0 +1,1350 @@
+/* ==========================================================
+   HanyuNote — JavaScript xử lý dữ liệu, bài tập & âm thanh
+   ========================================================== */
+
+const STORAGE_KEY = "hanyunote_words_v1";
+
+// Bộ từ mẫu ban đầu để người mới có thể thử ngay Flashcard, Viết đáp án, Matching & Nghe
+const STARTER_WORDS = [
+  {
+    id: "w1",
+    hanzi: "你好",
+    pinyin: "nǐ hǎo",
+    meaning: "Xin chào",
+    topic: "Giao tiếp",
+    exampleZh: "你好，很高兴认识你！",
+    exampleVi: "Xin chào, rất vui được làm quen với bạn!",
+    status: "learned",
+    createdAt: Date.now() - 8000,
+  },
+  {
+    id: "w2",
+    hanzi: "谢谢",
+    pinyin: "xièxie",
+    meaning: "Cảm ơn",
+    topic: "Giao tiếp",
+    exampleZh: "非常谢谢你的帮助。",
+    exampleVi: "Vô cùng cảm ơn sự giúp đỡ của bạn.",
+    status: "mastered",
+    createdAt: Date.now() - 7000,
+  },
+  {
+    id: "w3",
+    hanzi: "对不起",
+    pinyin: "duìbuqǐ",
+    meaning: "Xin lỗi",
+    topic: "Giao tiếp",
+    exampleZh: "对不起，我来晚了。",
+    exampleVi: "Xin lỗi, tôi đến muộn rồi.",
+    status: "learned",
+    createdAt: Date.now() - 6000,
+  },
+  {
+    id: "w4",
+    hanzi: "学习",
+    pinyin: "xuéxí",
+    meaning: "Học tập",
+    topic: "Đời sống",
+    exampleZh: "我每天都学习中文。",
+    exampleVi: "Mỗi ngày tôi đều học tiếng Trung.",
+    status: "unlearned",
+    createdAt: Date.now() - 5000,
+  },
+  {
+    id: "w5",
+    hanzi: "喝茶",
+    pinyin: "hē chá",
+    meaning: "Uống trà",
+    topic: "Ăn uống",
+    exampleZh: "你喜欢喝茶还是喝咖啡？",
+    exampleVi: "Bạn thích uống trà hay uống cà phê?",
+    status: "unlearned",
+    createdAt: Date.now() - 4000,
+  },
+  {
+    id: "w6",
+    hanzi: "好吃",
+    pinyin: "hǎochī",
+    meaning: "Ngon (đồ ăn)",
+    topic: "Ăn uống",
+    exampleZh: "这个菜非常好吃！",
+    exampleVi: "Món ăn này rất ngon!",
+    status: "unlearned",
+    createdAt: Date.now() - 3000,
+  },
+  {
+    id: "w7",
+    hanzi: "多少钱",
+    pinyin: "duōshao qián",
+    meaning: "Bao nhiêu tiền",
+    topic: "Du lịch",
+    exampleZh: "请问，这杯奶茶多少钱？",
+    exampleVi: "Xin hỏi, ly trà sữa này bao nhiêu tiền?",
+    status: "unlearned",
+    createdAt: Date.now() - 2000,
+  },
+  {
+    id: "w8",
+    hanzi: "明天见",
+    pinyin: "míngtiān jiàn",
+    meaning: "Hẹn gặp ngày mai",
+    topic: "Giao tiếp",
+    exampleZh: "时间不早了，我们明天见！",
+    exampleVi: "Không còn sớm nữa, hẹn gặp lại ngày mai nhé!",
+    status: "unlearned",
+    createdAt: Date.now() - 1000,
+  },
+];
+
+const STATUS_LABELS = {
+  unlearned: "⬜ Chưa học",
+  learned: "📘 Đã học",
+  mastered: "✅ Đã thuộc",
+};
+
+// ---------- Trạng thái ứng dụng (App State) ----------
+let words = loadWords();
+let activeTab = "vocab";
+let speechVoice = null;
+
+// Trạng thái Flashcard
+let fcDeck = [];
+let fcIndex = 0;
+
+// Trạng thái Luyện viết (Typing)
+let typingState = {
+  queue: [],
+  currentWord: null,
+  checked: false,
+  score: 0,
+  totalAnswered: 0,
+};
+
+// Trạng thái Matching
+let matchState = {
+  selectedLeft: null,
+  selectedRight: null,
+  matchedIds: new Set(),
+  totalPairs: 0,
+  mistakes: 0,
+  seconds: 0,
+  timerId: null,
+  locked: false,
+};
+
+// Trạng thái Quiz
+let quizState = {
+  currentWord: null,
+  answered: false,
+  score: 0,
+  totalAnswered: 0,
+};
+
+// ---------- Tiện ích chung ----------
+function normalizeStatus(item) {
+  if (item && ["unlearned", "learned", "mastered"].includes(item.status)) {
+    return item.status;
+  }
+  // Tương thích dữ liệu cũ chỉ có mastered: true/false
+  return item && item.mastered ? "mastered" : "unlearned";
+}
+
+function loadWords() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(STARTER_WORDS));
+      return [...STARTER_WORDS];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...STARTER_WORDS];
+    return parsed.map((item) => ({
+      ...item,
+      status: normalizeStatus(item),
+    }));
+  } catch {
+    return [...STARTER_WORDS];
+  }
+}
+
+function saveWords() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(words));
+  updateStats();
+  populateTopicFilter();
+}
+
+function generateId() {
+  return "w_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+let toastTimer = null;
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.add("hidden"), 2500);
+}
+
+// ---------- 1. ÂM THANH TIẾNG TRUNG (Web Speech API) ----------
+function initSpeech() {
+  if (!("speechSynthesis" in window)) {
+    document.getElementById("speech-warning").classList.remove("hidden");
+    return;
+  }
+
+  const pickChineseVoice = () => {
+    const voices = window.speechSynthesis.getVoices();
+    // Ưu tiên giọng Trung Quốc đại lục (zh-CN), sau đó đến các giọng tiếng Trung khác
+    speechVoice =
+      voices.find((v) => v.lang.toLowerCase() === "zh-cn") ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("zh-cn")) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("zh")) ||
+      null;
+  };
+
+  pickChineseVoice();
+  window.speechSynthesis.onvoiceschanged = pickChineseVoice;
+}
+
+function speakChinese(text, customRate = null) {
+  if (!text || !text.trim()) return;
+  if (!("speechSynthesis" in window)) {
+    showToast("Trình duyệt không hỗ trợ đọc giọng nói.");
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text.trim());
+  utterance.lang = "zh-CN";
+  if (speechVoice) {
+    utterance.voice = speechVoice;
+  }
+  const speedSelect = document.getElementById("voice-speed");
+  utterance.rate = customRate !== null ? customRate : parseFloat(speedSelect.value || "1");
+  window.speechSynthesis.speak(utterance);
+}
+
+// ---------- 2. THỐNG KÊ & ĐIỀU HƯỚNG TAB ----------
+function updateStats() {
+  const total = words.length;
+  const unlearned = words.filter((w) => w.status === "unlearned").length;
+  const learned = words.filter((w) => w.status === "learned").length;
+  const mastered = words.filter((w) => w.status === "mastered").length;
+
+  document.getElementById("stat-total").textContent = total;
+  document.getElementById("stat-unlearned").textContent = unlearned;
+  document.getElementById("stat-learned").textContent = learned;
+  document.getElementById("stat-mastered").textContent = mastered;
+}
+
+function switchTab(tabName) {
+  stopMatchTimer();
+  activeTab = tabName;
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+  });
+
+  // Khởi tạo / cập nhật bài tập mỗi khi chuyển sang tab tương ứng
+  if (tabName === "vocab") renderVocabList();
+  if (tabName === "flashcard") buildFlashcardDeck(false);
+  if (tabName === "typing") nextTypingQuestion(true);
+  if (tabName === "matching") startMatchingGame();
+  if (tabName === "quiz") nextQuizQuestion();
+}
+
+// ---------- 3. TAB KHO TỪ VỰNG (CRUD + TÌM KIẾM + SAO LƯU) ----------
+function populateTopicFilter() {
+  const select = document.getElementById("filter-topic");
+  const current = select.value;
+  const topics = [...new Set(words.map((w) => w.topic).filter(Boolean))].sort();
+
+  select.innerHTML =
+    '<option value="all">Tất cả chủ đề</option>' +
+    topics.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+
+  if (topics.includes(current)) {
+    select.value = current;
+  }
+}
+
+function renderVocabList() {
+  const grid = document.getElementById("vocab-grid");
+  const query = document.getElementById("search-input").value.trim().toLowerCase();
+  const topicFilter = document.getElementById("filter-topic").value;
+  const statusFilter = document.getElementById("filter-status").value;
+
+  const filtered = words.filter((w) => {
+    const matchTopic = topicFilter === "all" || w.topic === topicFilter;
+    const matchStatus = statusFilter === "all" || w.status === statusFilter;
+
+    if (!matchTopic || !matchStatus) return false;
+    if (!query) return true;
+
+    return (
+      w.hanzi.toLowerCase().includes(query) ||
+      (w.pinyin || "").toLowerCase().includes(query) ||
+      w.meaning.toLowerCase().includes(query) ||
+      (w.exampleZh || "").toLowerCase().includes(query) ||
+      (w.exampleVi || "").toLowerCase().includes(query)
+    );
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `
+      <div class="card empty-state" style="grid-column: 1 / -1;">
+        <p>Không tìm thấy từ vựng nào phù hợp. Hãy thêm từ mới ở khung bên trái nhé!</p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = filtered
+    .map(
+      (w) => `
+    <article class="word-card status-${escapeHtml(w.status)}" data-id="${escapeHtml(w.id)}">
+      <div class="word-card-top">
+        <div>
+          <div class="word-hanzi">${escapeHtml(w.hanzi)}</div>
+          ${w.pinyin ? `<div class="word-pinyin">${escapeHtml(w.pinyin)}</div>` : ""}
+        </div>
+        ${w.topic ? `<span class="topic-badge">${escapeHtml(w.topic)}</span>` : ""}
+      </div>
+
+      <div class="word-meaning">${escapeHtml(w.meaning)}</div>
+
+      ${
+        w.exampleZh
+          ? `
+        <div class="word-example">
+          <div class="word-example-row">
+            <span class="word-example-zh">${escapeHtml(w.exampleZh)}</span>
+            <button type="button" class="mini-btn audio" data-action="speak-example" title="Nghe câu ví dụ">🗣️</button>
+          </div>
+          ${w.exampleVi ? `<div class="word-example-vi">${escapeHtml(w.exampleVi)}</div>` : ""}
+        </div>
+      `
+          : ""
+      }
+
+      <div class="status-switch-row" aria-label="Đánh dấu trạng thái học">
+        <button type="button" class="mini-btn ${w.status === "unlearned" ? "unlearned-on" : ""}" data-action="set-status" data-status="unlearned">
+          ⬜ Chưa học
+        </button>
+        <button type="button" class="mini-btn ${w.status === "learned" ? "learned-on" : ""}" data-action="set-status" data-status="learned">
+          📘 Đã học
+        </button>
+        <button type="button" class="mini-btn ${w.status === "mastered" ? "mastered-on" : ""}" data-action="set-status" data-status="mastered">
+          ✅ Đã thuộc
+        </button>
+      </div>
+
+      <div class="word-actions">
+        <div class="word-audio-btns">
+          <button type="button" class="mini-btn audio" data-action="speak" title="Nghe phát âm">🔊 Nghe</button>
+          <button type="button" class="mini-btn audio" data-action="speak-slow" title="Nghe chậm">🐢 Chậm</button>
+        </div>
+        <div class="word-manage-btns">
+          <button type="button" class="mini-btn" data-action="edit" title="Sửa từ">✏️</button>
+          <button type="button" class="mini-btn danger" data-action="delete" title="Xóa từ">🗑️</button>
+        </div>
+      </div>
+    </article>
+  `
+    )
+    .join("");
+}
+
+function resetWordForm() {
+  document.getElementById("word-form").reset();
+  document.getElementById("edit-id").value = "";
+  document.getElementById("form-title").textContent = "➕ Thêm từ mới";
+  document.getElementById("btn-save-word").textContent = "Lưu vào sổ từ vựng";
+  document.getElementById("btn-cancel-edit").classList.add("hidden");
+}
+
+function startEditWord(id) {
+  const word = words.find((w) => w.id === id);
+  if (!word) return;
+
+  document.getElementById("edit-id").value = word.id;
+  document.getElementById("input-hanzi").value = word.hanzi;
+  document.getElementById("input-pinyin").value = word.pinyin || "";
+  document.getElementById("input-meaning").value = word.meaning;
+  document.getElementById("input-topic").value = word.topic || "";
+  document.getElementById("input-example").value = word.exampleZh || "";
+  document.getElementById("input-example-vi").value = word.exampleVi || "";
+  document.getElementById("input-status").value = word.status || "unlearned";
+
+  document.getElementById("form-title").textContent = "✏️ Chỉnh sửa từ vựng";
+  document.getElementById("btn-save-word").textContent = "Cập nhật từ";
+  document.getElementById("btn-cancel-edit").classList.remove("hidden");
+  document.getElementById("input-hanzi").focus();
+}
+
+function handleFormSubmit(e) {
+  e.preventDefault();
+  const editId = document.getElementById("edit-id").value;
+  const hanzi = document.getElementById("input-hanzi").value.trim();
+  const pinyin = document.getElementById("input-pinyin").value.trim();
+  const meaning = document.getElementById("input-meaning").value.trim();
+  const topic = document.getElementById("input-topic").value.trim() || "Chung";
+  const exampleZh = document.getElementById("input-example").value.trim();
+  const exampleVi = document.getElementById("input-example-vi").value.trim();
+  const status = document.getElementById("input-status").value || "unlearned";
+
+  if (!hanzi || !meaning) {
+    showToast("Vui lòng nhập ít nhất Chữ Hán và Nghĩa tiếng Việt.");
+    return;
+  }
+
+  if (editId) {
+    const idx = words.findIndex((w) => w.id === editId);
+    if (idx !== -1) {
+      words[idx] = { ...words[idx], hanzi, pinyin, meaning, topic, exampleZh, exampleVi, status };
+      showToast("Đã cập nhật từ vựng!");
+    }
+  } else {
+    words.unshift({
+      id: generateId(),
+      hanzi,
+      pinyin,
+      meaning,
+      topic,
+      exampleZh,
+      exampleVi,
+      status,
+      createdAt: Date.now(),
+    });
+    showToast(`Đã lưu từ "${hanzi}" vào sổ!`);
+  }
+
+  saveWords();
+  resetWordForm();
+  renderVocabList();
+}
+
+function exportJson() {
+  const blob = new Blob([JSON.stringify(words, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `hanyunote-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("Đã tải file sao lưu JSON!");
+}
+
+function importJson(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data)) throw new Error("Định dạng không hợp lệ");
+      const valid = data.filter((item) => item && item.hanzi && item.meaning);
+      if (valid.length === 0) {
+        showToast("File không có từ vựng hợp lệ.");
+        return;
+      }
+      // Gộp các từ mới chưa có ID trùng
+      const existingIds = new Set(words.map((w) => w.id));
+      let addedCount = 0;
+      valid.forEach((item) => {
+        const id = item.id && !existingIds.has(item.id) ? item.id : generateId();
+        words.unshift({
+          id,
+          hanzi: String(item.hanzi),
+          pinyin: String(item.pinyin || ""),
+          meaning: String(item.meaning),
+          topic: String(item.topic || "Chung"),
+          exampleZh: String(item.exampleZh || ""),
+          exampleVi: String(item.exampleVi || ""),
+          status: normalizeStatus(item),
+          createdAt: item.createdAt || Date.now(),
+        });
+        addedCount++;
+      });
+      saveWords();
+      renderVocabList();
+      showToast(`Đã nhập thành công ${addedCount} từ vựng!`);
+    } catch {
+      showToast("Không thể đọc file JSON. Hãy kiểm tra lại file.");
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ---------- 4. TAB FLASHCARD ----------
+function buildFlashcardDeck(shouldShuffle = false) {
+  const filter = document.getElementById("fc-filter").value;
+  let list = words.filter((w) => (filter === "all" ? true : w.status === filter));
+
+  if (shouldShuffle) {
+    list = shuffleArray(list);
+  }
+
+  fcDeck = list;
+  fcIndex = 0;
+  renderFlashcard();
+}
+
+function renderFlashcard() {
+  const stage = document.getElementById("fc-stage");
+  const empty = document.getElementById("fc-empty");
+  const counter = document.getElementById("fc-counter");
+  const cardEl = document.getElementById("flashcard");
+
+  if (fcDeck.length === 0) {
+    stage.classList.add("hidden");
+    empty.classList.remove("hidden");
+    counter.textContent = "0 / 0";
+    return;
+  }
+
+  stage.classList.remove("hidden");
+  empty.classList.add("hidden");
+  cardEl.classList.remove("flipped");
+
+  if (fcIndex >= fcDeck.length) fcIndex = 0;
+  if (fcIndex < 0) fcIndex = fcDeck.length - 1;
+
+  const w = fcDeck[fcIndex];
+  counter.textContent = `${fcIndex + 1} / ${fcDeck.length}`;
+
+  document.getElementById("fc-topic-badge").textContent = w.topic || "Chung";
+  document.getElementById("fc-hanzi").textContent = w.hanzi;
+
+  const showPinyin = document.getElementById("fc-show-pinyin").checked;
+  const frontPinyin = document.getElementById("fc-front-pinyin");
+  frontPinyin.textContent = w.pinyin || "";
+  frontPinyin.classList.toggle("hidden", !showPinyin || !w.pinyin);
+
+  document.getElementById("fc-back-hanzi").textContent = w.hanzi;
+  document.getElementById("fc-back-pinyin").textContent = w.pinyin || "";
+  document.getElementById("fc-meaning").textContent = w.meaning;
+
+  const exampleBox = document.getElementById("fc-example-box");
+  if (w.exampleZh) {
+    exampleBox.classList.remove("hidden");
+    document.getElementById("fc-example-zh").textContent = w.exampleZh;
+    document.getElementById("fc-example-vi").textContent = w.exampleVi || "";
+  } else {
+    exampleBox.classList.add("hidden");
+  }
+}
+
+function gradeCurrentFlashcard(newStatus) {
+  if (fcDeck.length === 0) return;
+  const current = fcDeck[fcIndex];
+  const target = words.find((w) => w.id === current.id);
+  if (target) {
+    target.status = newStatus;
+    current.status = newStatus;
+    saveWords();
+  }
+  showToast(`Đã đánh dấu: ${STATUS_LABELS[newStatus]}`);
+  fcIndex = (fcIndex + 1) % fcDeck.length;
+  renderFlashcard();
+}
+
+// ---------- 4.5. TAB NHÌN TỪ VIẾT PINYIN / NGHĨA (TYPING) ----------
+function normalizePinyinLoose(str) {
+  const toneMap = {
+    ā: "a", á: "a", ǎ: "a", à: "a",
+    ē: "e", é: "e", ě: "e", è: "e",
+    ī: "i", í: "i", ǐ: "i", ì: "i",
+    ō: "o", ó: "o", ǒ: "o", ò: "o",
+    ū: "u", ú: "u", ǔ: "u", ù: "u",
+    ǖ: "v", ǘ: "v", ǚ: "v", ǜ: "v", ü: "v",
+  };
+  return String(str || "")
+    .toLowerCase()
+    .replace(/u:/g, "v")
+    .split("")
+    .map((ch) => toneMap[ch] || ch)
+    .join("")
+    .replace(/[1-5]/g, "")
+    .replace(/[^a-z]/g, "");
+}
+
+function normalizePinyinStrict(str) {
+  return String(str || "")
+    .trim()
+    .toLowerCase()
+    .replace(/u:/g, "ü")
+    .replace(/\s+/g, "");
+}
+
+function isPinyinMatch(userInput, targetPinyin, strictTone) {
+  if (!userInput.trim()) return false;
+  if (strictTone) {
+    return normalizePinyinStrict(userInput) === normalizePinyinStrict(targetPinyin);
+  }
+  return normalizePinyinLoose(userInput) === normalizePinyinLoose(targetPinyin);
+}
+
+function normalizeVietnameseMeaning(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[.,!?;:"'"]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isMeaningMatch(userInput, targetMeaning) {
+  const userNorm = normalizeVietnameseMeaning(userInput);
+  if (!userNorm) return false;
+
+  const fullNorm = normalizeVietnameseMeaning(targetMeaning);
+  if (userNorm === fullNorm) return true;
+
+  // Bỏ phần ghi chú trong ngoặc đơn, ví dụ: "Ngon (đồ ăn)" -> "ngon"
+  const noParen = normalizeVietnameseMeaning(targetMeaning.replace(/\([^)]*\)/g, ""));
+  if (noParen && userNorm === noParen) return true;
+
+  // Chấp nhận nếu khớp 1 trong các nghĩa phân tách bằng dấu phẩy / gạch chéo
+  const parts = targetMeaning
+    .replace(/\([^)]*\)/g, "")
+    .split(/[,/;]/)
+    .map((p) => normalizeVietnameseMeaning(p))
+    .filter(Boolean);
+  return parts.includes(userNorm);
+}
+
+function getTypingPool() {
+  const mode = document.getElementById("type-mode").value;
+  const filter = document.getElementById("type-filter").value;
+
+  return words.filter((w) => {
+    if (filter !== "all" && w.status !== filter) return false;
+    if ((mode === "pinyin" || mode === "both") && !(w.pinyin || "").trim()) return false;
+    return true;
+  });
+}
+
+function updateTypingQuickStatusButtons(status) {
+  const badge = document.getElementById("type-status-badge");
+  badge.textContent = STATUS_LABELS[status] || STATUS_LABELS.unlearned;
+  badge.className = `status-badge status-${status}`;
+
+  document.querySelectorAll("#type-quick-status button[data-set-status]").forEach((btn) => {
+    const s = btn.dataset.setStatus;
+    btn.className = "mini-btn";
+    if (s === status) {
+      if (s === "unlearned") btn.classList.add("unlearned-on");
+      if (s === "learned") btn.classList.add("learned-on");
+      if (s === "mastered") btn.classList.add("mastered-on");
+    }
+  });
+}
+
+function resetTyping() {
+  typingState.score = 0;
+  typingState.totalAnswered = 0;
+  typingState.queue = [];
+  document.getElementById("type-score").textContent = "0";
+  document.getElementById("type-answered").textContent = "0";
+  nextTypingQuestion(true);
+}
+
+function nextTypingQuestion(rebuildQueue = false) {
+  const stage = document.getElementById("type-stage");
+  const empty = document.getElementById("type-empty");
+  const pool = getTypingPool();
+
+  if (pool.length === 0) {
+    stage.classList.add("hidden");
+    empty.classList.remove("hidden");
+    typingState.currentWord = null;
+    return;
+  }
+
+  stage.classList.remove("hidden");
+  empty.classList.add("hidden");
+
+  if (rebuildQueue || typingState.queue.length === 0) {
+    typingState.queue = shuffleArray(pool);
+    // Tránh lặp lại đúng từ vừa làm nếu còn nhiều hơn 1 từ
+    if (
+      typingState.currentWord &&
+      typingState.queue.length > 1 &&
+      typingState.queue[0].id === typingState.currentWord.id
+    ) {
+      const first = typingState.queue.shift();
+      typingState.queue.push(first);
+    }
+  }
+
+  const word = typingState.queue.shift();
+  typingState.currentWord = word;
+  typingState.checked = false;
+
+  const mode = document.getElementById("type-mode").value;
+  const pinyinGroup = document.getElementById("type-pinyin-group");
+  const meaningGroup = document.getElementById("type-meaning-group");
+  const pinyinInput = document.getElementById("type-input-pinyin");
+  const meaningInput = document.getElementById("type-input-meaning");
+
+  pinyinGroup.classList.toggle("hidden", mode === "meaning");
+  meaningGroup.classList.toggle("hidden", mode === "pinyin");
+
+  pinyinInput.value = "";
+  meaningInput.value = "";
+  pinyinInput.disabled = false;
+  meaningInput.disabled = false;
+
+  document.getElementById("type-topic").textContent = word.topic || "Chung";
+  document.getElementById("type-hanzi").textContent = word.hanzi;
+  updateTypingQuickStatusButtons(word.status);
+
+  const feedbackEl = document.getElementById("type-feedback");
+  feedbackEl.classList.add("hidden");
+  feedbackEl.className = "quiz-feedback hidden";
+
+  document.getElementById("type-quick-status").classList.add("hidden");
+  document.getElementById("btn-type-check").classList.remove("hidden");
+  document.getElementById("btn-type-next").classList.add("hidden");
+
+  if (activeTab === "typing") {
+    if (mode === "meaning") {
+      meaningInput.focus();
+    } else {
+      pinyinInput.focus();
+    }
+  }
+}
+
+function showTypingResult(isCorrect, skipped = false, detailMsg = "") {
+  const word = typingState.currentWord;
+  if (!word) return;
+
+  typingState.checked = true;
+  typingState.totalAnswered++;
+  if (isCorrect) typingState.score++;
+
+  document.getElementById("type-score").textContent = String(typingState.score);
+  document.getElementById("type-answered").textContent = String(typingState.totalAnswered);
+
+  document.getElementById("type-input-pinyin").disabled = true;
+  document.getElementById("type-input-meaning").disabled = true;
+  document.getElementById("btn-type-check").classList.add("hidden");
+  document.getElementById("btn-type-next").classList.remove("hidden");
+  document.getElementById("type-quick-status").classList.remove("hidden");
+  updateTypingQuickStatusButtons(word.status);
+
+  const feedbackEl = document.getElementById("type-feedback");
+  feedbackEl.classList.remove("hidden");
+  feedbackEl.classList.add(isCorrect ? "ok" : "bad");
+
+  const headline = skipped
+    ? "👀 Đã hiển thị đáp án:"
+    : isCorrect
+    ? "✅ Chính xác!"
+    : "❌ Chưa đúng!";
+
+  const exampleHtml = word.exampleZh
+    ? `
+    <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+      <div>
+        <strong class="hanzi-text">${escapeHtml(word.exampleZh)}</strong>
+        ${word.exampleVi ? `<div class="example-vi">${escapeHtml(word.exampleVi)}</div>` : ""}
+      </div>
+      <button type="button" id="btn-type-speak-ex" class="btn btn-soft btn-sm">🗣️ Nghe câu ví dụ</button>
+    </div>
+  `
+    : "";
+
+  feedbackEl.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+      <div>
+        <strong>${headline}</strong>
+        <strong class="hanzi-text">${escapeHtml(word.hanzi)}</strong>
+        ${word.pinyin ? `(${escapeHtml(word.pinyin)})` : ""} — ${escapeHtml(word.meaning)}
+        ${detailMsg ? `<div style="margin-top:4px; font-size:0.86rem;">${detailMsg}</div>` : ""}
+      </div>
+      <button type="button" id="btn-type-speak-ans" class="btn btn-soft btn-sm">🔊 Nghe từ</button>
+    </div>
+    ${exampleHtml}
+  `;
+
+  document.getElementById("btn-type-speak-ans").addEventListener("click", () => speakChinese(word.hanzi));
+  const exBtn = document.getElementById("btn-type-speak-ex");
+  if (exBtn) {
+    exBtn.addEventListener("click", () => speakChinese(word.exampleZh));
+  }
+}
+
+function handleTypingSubmit(e) {
+  e.preventDefault();
+  if (!typingState.currentWord) return;
+
+  // Nếu đã kiểm tra rồi mà bấm Enter thì sang từ tiếp theo
+  if (typingState.checked) {
+    nextTypingQuestion(false);
+    return;
+  }
+
+  const word = typingState.currentWord;
+  const mode = document.getElementById("type-mode").value;
+  const strictTone = document.getElementById("type-strict-tone").checked;
+  const userPinyin = document.getElementById("type-input-pinyin").value;
+  const userMeaning = document.getElementById("type-input-meaning").value;
+
+  if (mode === "pinyin") {
+    if (!userPinyin.trim()) {
+      showToast("Hãy nhập Pinyin trước khi kiểm tra!");
+      return;
+    }
+    const ok = isPinyinMatch(userPinyin, word.pinyin, strictTone);
+    showTypingResult(ok, false);
+  } else if (mode === "meaning") {
+    if (!userMeaning.trim()) {
+      showToast("Hãy nhập nghĩa tiếng Việt trước khi kiểm tra!");
+      return;
+    }
+    const ok = isMeaningMatch(userMeaning, word.meaning);
+    showTypingResult(ok, false);
+  } else {
+    if (!userPinyin.trim() || !userMeaning.trim()) {
+      showToast("Hãy nhập đủ cả Pinyin và Nghĩa tiếng Việt!");
+      return;
+    }
+    const pyOk = isPinyinMatch(userPinyin, word.pinyin, strictTone);
+    const mnOk = isMeaningMatch(userMeaning, word.meaning);
+    const detail = `Pinyin: ${pyOk ? "✅ Đúng" : "❌ Sai"} • Nghĩa: ${mnOk ? "✅ Đúng" : "❌ Sai"}`;
+    showTypingResult(pyOk && mnOk, false, detail);
+  }
+}
+
+// ---------- 5. TAB MATCHING (GHÉP THẺ) ----------
+function stopMatchTimer() {
+  if (matchState.timerId) {
+    clearInterval(matchState.timerId);
+    matchState.timerId = null;
+  }
+}
+
+function formatTime(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function startMatchingGame() {
+  stopMatchTimer();
+  const board = document.getElementById("match-board");
+  const empty = document.getElementById("match-empty");
+  const winBanner = document.getElementById("match-win");
+  winBanner.classList.add("hidden");
+
+  if (words.length < 2) {
+    board.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+
+  board.classList.remove("hidden");
+  empty.classList.add("hidden");
+
+  const requestedCount = parseInt(document.getElementById("match-count").value, 10);
+  const pairCount = Math.min(requestedCount, words.length);
+  const chosen = shuffleArray(words).slice(0, pairCount);
+
+  matchState = {
+    selectedLeft: null,
+    selectedRight: null,
+    matchedIds: new Set(),
+    totalPairs: pairCount,
+    mistakes: 0,
+    seconds: 0,
+    timerId: null,
+    locked: false,
+  };
+
+  document.getElementById("match-matched").textContent = "0";
+  document.getElementById("match-total").textContent = String(pairCount);
+  document.getElementById("match-timer").textContent = "00:00";
+
+  const showPinyin = document.getElementById("match-show-pinyin").checked;
+  const leftItems = shuffleArray(chosen);
+  const rightItems = shuffleArray(chosen);
+
+  const leftContainer = document.getElementById("match-left");
+  const rightContainer = document.getElementById("match-right");
+
+  leftContainer.innerHTML = leftItems
+    .map(
+      (w) => `
+    <button type="button" class="match-tile" data-side="left" data-id="${escapeHtml(w.id)}" data-hanzi="${escapeHtml(w.hanzi)}">
+      <div>
+        <span class="match-hanzi">${escapeHtml(w.hanzi)}</span>
+        ${showPinyin && w.pinyin ? `<span class="match-pinyin">${escapeHtml(w.pinyin)}</span>` : ""}
+      </div>
+      <span aria-hidden="true">🔊</span>
+    </button>
+  `
+    )
+    .join("");
+
+  rightContainer.innerHTML = rightItems
+    .map(
+      (w) => `
+    <button type="button" class="match-tile" data-side="right" data-id="${escapeHtml(w.id)}">
+      <span class="match-vi">${escapeHtml(w.meaning)}</span>
+    </button>
+  `
+    )
+    .join("");
+
+  matchState.timerId = setInterval(() => {
+    matchState.seconds++;
+    document.getElementById("match-timer").textContent = formatTime(matchState.seconds);
+  }, 1000);
+}
+
+function handleMatchTileClick(tile) {
+  if (matchState.locked || tile.classList.contains("matched")) return;
+
+  const side = tile.dataset.side;
+  if (side === "left") {
+    speakChinese(tile.dataset.hanzi);
+    if (matchState.selectedLeft) matchState.selectedLeft.classList.remove("selected");
+    matchState.selectedLeft = tile;
+    tile.classList.add("selected");
+  } else {
+    if (matchState.selectedRight) matchState.selectedRight.classList.remove("selected");
+    matchState.selectedRight = tile;
+    tile.classList.add("selected");
+  }
+
+  if (matchState.selectedLeft && matchState.selectedRight) {
+    const left = matchState.selectedLeft;
+    const right = matchState.selectedRight;
+    const isCorrect = left.dataset.id === right.dataset.id;
+
+    if (isCorrect) {
+      left.classList.remove("selected");
+      right.classList.remove("selected");
+      left.classList.add("matched");
+      right.classList.add("matched");
+      left.disabled = true;
+      right.disabled = true;
+
+      matchState.matchedIds.add(left.dataset.id);
+      matchState.selectedLeft = null;
+      matchState.selectedRight = null;
+      document.getElementById("match-matched").textContent = String(matchState.matchedIds.size);
+
+      if (matchState.matchedIds.size === matchState.totalPairs) {
+        stopMatchTimer();
+        document.getElementById("match-win-summary").textContent =
+          `Hoàn thành ${matchState.totalPairs} cặp trong ${formatTime(matchState.seconds)} • Số lần chọn nhầm: ${matchState.mistakes}.`;
+        document.getElementById("match-win").classList.remove("hidden");
+      }
+    } else {
+      matchState.mistakes++;
+      matchState.locked = true;
+      left.classList.add("wrong");
+      right.classList.add("wrong");
+
+      setTimeout(() => {
+        left.classList.remove("selected", "wrong");
+        right.classList.remove("selected", "wrong");
+        matchState.selectedLeft = null;
+        matchState.selectedRight = null;
+        matchState.locked = false;
+      }, 450);
+    }
+  }
+}
+
+// ---------- 6. TAB TRẮC NGHIỆM & LUYỆN NGHE (QUIZ) ----------
+function resetQuiz() {
+  quizState.score = 0;
+  quizState.totalAnswered = 0;
+  document.getElementById("quiz-score").textContent = "0";
+  document.getElementById("quiz-answered").textContent = "0";
+  nextQuizQuestion();
+}
+
+function nextQuizQuestion() {
+  const stage = document.getElementById("quiz-stage");
+  const empty = document.getElementById("quiz-empty");
+
+  if (words.length < 4) {
+    stage.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+
+  stage.classList.remove("hidden");
+  empty.classList.add("hidden");
+
+  const mode = document.getElementById("quiz-mode").value;
+  const pool = shuffleArray(words);
+  const correct = pool[0];
+  const distractors = pool.slice(1, 4);
+  const options = shuffleArray([correct, ...distractors]);
+
+  quizState.currentWord = correct;
+  quizState.answered = false;
+
+  const promptArea = document.getElementById("quiz-prompt-area");
+  const optionsEl = document.getElementById("quiz-options");
+  const feedbackEl = document.getElementById("quiz-feedback");
+  const nextBtn = document.getElementById("btn-quiz-next");
+
+  feedbackEl.classList.add("hidden");
+  feedbackEl.className = "quiz-feedback hidden";
+  nextBtn.classList.add("hidden");
+
+  if (mode === "listen") {
+    promptArea.innerHTML = `
+      <p class="quiz-label">Bấm nghe rồi chọn nghĩa đúng của từ tiếng Trung:</p>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <button type="button" id="btn-quiz-play" class="btn btn-primary">🔊 Nghe phát âm</button>
+        <button type="button" id="btn-quiz-play-slow" class="btn btn-soft">🐢 Nghe chậm</button>
+      </div>
+    `;
+    document.getElementById("btn-quiz-play").addEventListener("click", () => speakChinese(correct.hanzi));
+    document.getElementById("btn-quiz-play-slow").addEventListener("click", () => speakChinese(correct.hanzi, 0.58));
+
+    optionsEl.innerHTML = options
+      .map(
+        (opt) => `
+      <button type="button" class="quiz-opt" data-id="${escapeHtml(opt.id)}">
+        ${escapeHtml(opt.meaning)}
+      </button>
+    `
+      )
+      .join("");
+
+    // Tự động đọc khi vào câu hỏi luyện nghe (nếu đang ở tab quiz)
+    if (activeTab === "quiz") {
+      setTimeout(() => speakChinese(correct.hanzi), 150);
+    }
+  } else if (mode === "read") {
+    promptArea.innerHTML = `
+      <p class="quiz-label">Từ tiếng Trung dưới đây có nghĩa là gì?</p>
+      <div class="quiz-big-hanzi">${escapeHtml(correct.hanzi)}</div>
+      <button type="button" id="btn-quiz-play" class="btn btn-soft btn-sm">🔊 Nghe gợi ý</button>
+    `;
+    document.getElementById("btn-quiz-play").addEventListener("click", () => speakChinese(correct.hanzi));
+
+    optionsEl.innerHTML = options
+      .map(
+        (opt) => `
+      <button type="button" class="quiz-opt" data-id="${escapeHtml(opt.id)}">
+        ${escapeHtml(opt.meaning)}
+      </button>
+    `
+      )
+      .join("");
+  } else {
+    promptArea.innerHTML = `
+      <p class="quiz-label">Chọn chữ Hán tương ứng với nghĩa tiếng Việt:</p>
+      <div class="quiz-big-text">"${escapeHtml(correct.meaning)}"</div>
+    `;
+
+    optionsEl.innerHTML = options
+      .map(
+        (opt) => `
+      <button type="button" class="quiz-opt" data-id="${escapeHtml(opt.id)}">
+        <span class="quiz-opt-zh">${escapeHtml(opt.hanzi)}</span>
+        ${opt.pinyin ? `<span class="quiz-opt-py">${escapeHtml(opt.pinyin)}</span>` : ""}
+      </button>
+    `
+      )
+      .join("");
+  }
+}
+
+function handleQuizAnswer(btn) {
+  if (quizState.answered || !quizState.currentWord) return;
+  quizState.answered = true;
+  quizState.totalAnswered++;
+
+  const correct = quizState.currentWord;
+  const chosenId = btn.dataset.id;
+  const isRight = chosenId === correct.id;
+
+  if (isRight) {
+    quizState.score++;
+    btn.classList.add("correct");
+  } else {
+    btn.classList.add("incorrect");
+    const rightBtn = document.querySelector(`.quiz-opt[data-id="${CSS.escape(correct.id)}"]`);
+    if (rightBtn) rightBtn.classList.add("correct");
+  }
+
+  document.querySelectorAll(".quiz-opt").forEach((b) => (b.disabled = true));
+  document.getElementById("quiz-score").textContent = String(quizState.score);
+  document.getElementById("quiz-answered").textContent = String(quizState.totalAnswered);
+
+  const feedbackEl = document.getElementById("quiz-feedback");
+  feedbackEl.classList.remove("hidden");
+  feedbackEl.classList.add(isRight ? "ok" : "bad");
+
+  const exampleHtml = correct.exampleZh
+    ? `
+    <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+      <div>
+        <strong class="hanzi-text">${escapeHtml(correct.exampleZh)}</strong>
+        ${correct.exampleVi ? `<div class="example-vi">${escapeHtml(correct.exampleVi)}</div>` : ""}
+      </div>
+      <button type="button" id="btn-quiz-speak-ex" class="btn btn-soft btn-sm">🗣️ Nghe câu ví dụ</button>
+    </div>
+  `
+    : "";
+
+  feedbackEl.innerHTML = `
+    <div>
+      <strong>${isRight ? "✅ Chính xác!" : "❌ Chưa đúng!"}</strong>
+      Đáp án: <strong class="hanzi-text">${escapeHtml(correct.hanzi)}</strong>
+      ${correct.pinyin ? `(${escapeHtml(correct.pinyin)})` : ""} — ${escapeHtml(correct.meaning)}
+    </div>
+    ${exampleHtml}
+  `;
+
+  const exBtn = document.getElementById("btn-quiz-speak-ex");
+  if (exBtn) {
+    exBtn.addEventListener("click", () => speakChinese(correct.exampleZh));
+  }
+
+  document.getElementById("btn-quiz-next").classList.remove("hidden");
+}
+
+// ---------- 7. GẮN SỰ KIỆN (EVENT LISTENERS) ----------
+function bindEvents() {
+  // Chuyển tab
+  document.querySelectorAll(".nav-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Form thêm/sửa từ
+  document.getElementById("word-form").addEventListener("submit", handleFormSubmit);
+  document.getElementById("btn-cancel-edit").addEventListener("click", resetWordForm);
+
+  // Nút nghe thử trong form
+  document.getElementById("btn-preview-word").addEventListener("click", () => {
+    speakChinese(document.getElementById("input-hanzi").value);
+  });
+  document.getElementById("btn-preview-example").addEventListener("click", () => {
+    speakChinese(document.getElementById("input-example").value);
+  });
+
+  // Thanh chèn nhanh dấu Pinyin (Form thêm từ)
+  document.querySelectorAll("#word-form .tone-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById("input-pinyin");
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      const char = btn.dataset.char;
+      input.value = input.value.slice(0, start) + char + input.value.slice(end);
+      input.focus();
+      input.setSelectionRange(start + char.length, start + char.length);
+    });
+  });
+
+  // Thanh chèn nhanh dấu Pinyin (Tab luyện viết)
+  document.querySelectorAll("#type-tone-bar .tone-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById("type-input-pinyin");
+      if (input.disabled) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      const char = btn.dataset.char;
+      input.value = input.value.slice(0, start) + char + input.value.slice(end);
+      input.focus();
+      input.setSelectionRange(start + char.length, start + char.length);
+    });
+  });
+
+  // Tìm kiếm & lọc từ vựng
+  document.getElementById("search-input").addEventListener("input", renderVocabList);
+  document.getElementById("filter-topic").addEventListener("change", renderVocabList);
+  document.getElementById("filter-status").addEventListener("change", renderVocabList);
+
+  // Sao lưu / Khôi phục JSON
+  document.getElementById("btn-export").addEventListener("click", exportJson);
+  document.getElementById("input-import").addEventListener("change", (e) => {
+    importJson(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  // Sự kiện trên danh sách thẻ từ vựng (Event Delegation)
+  document.getElementById("vocab-grid").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    const card = btn.closest(".word-card");
+    const id = card?.dataset.id;
+    const word = words.find((w) => w.id === id);
+    if (!word) return;
+
+    const action = btn.dataset.action;
+    if (action === "speak") speakChinese(word.hanzi);
+    if (action === "speak-slow") speakChinese(word.hanzi, 0.58);
+    if (action === "speak-example") speakChinese(word.exampleZh);
+    if (action === "edit") startEditWord(id);
+    if (action === "set-status") {
+      const newStatus = btn.dataset.status;
+      if (["unlearned", "learned", "mastered"].includes(newStatus)) {
+        word.status = newStatus;
+        saveWords();
+        renderVocabList();
+        showToast(`"${word.hanzi}" → ${STATUS_LABELS[newStatus]}`);
+      }
+    }
+    if (action === "delete") {
+      if (confirm(`Bạn có chắc muốn xóa từ "${word.hanzi}"?`)) {
+        words = words.filter((w) => w.id !== id);
+        saveWords();
+        renderVocabList();
+        showToast("Đã xóa từ vựng.");
+      }
+    }
+  });
+
+  // Flashcard controls
+  const flashcardEl = document.getElementById("flashcard");
+  flashcardEl.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return; // Không lật khi bấm nút nghe âm thanh
+    flashcardEl.classList.toggle("flipped");
+  });
+
+  document.getElementById("btn-fc-speak").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (fcDeck[fcIndex]) speakChinese(fcDeck[fcIndex].hanzi);
+  });
+  document.getElementById("btn-fc-speak-slow").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (fcDeck[fcIndex]) speakChinese(fcDeck[fcIndex].hanzi, 0.58);
+  });
+  document.getElementById("btn-fc-speak-example").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (fcDeck[fcIndex]) speakChinese(fcDeck[fcIndex].exampleZh);
+  });
+
+  document.getElementById("fc-filter").addEventListener("change", () => buildFlashcardDeck(false));
+  document.getElementById("fc-show-pinyin").addEventListener("change", renderFlashcard);
+  document.getElementById("btn-fc-shuffle").addEventListener("click", () => {
+    buildFlashcardDeck(true);
+    showToast("Đã trộn ngẫu nhiên bộ thẻ!");
+  });
+  document.getElementById("btn-fc-prev").addEventListener("click", () => {
+    if (!fcDeck.length) return;
+    fcIndex = (fcIndex - 1 + fcDeck.length) % fcDeck.length;
+    renderFlashcard();
+  });
+  document.getElementById("btn-fc-next").addEventListener("click", () => {
+    if (!fcDeck.length) return;
+    fcIndex = (fcIndex + 1) % fcDeck.length;
+    renderFlashcard();
+  });
+  document.getElementById("btn-fc-unlearned").addEventListener("click", () => gradeCurrentFlashcard("unlearned"));
+  document.getElementById("btn-fc-learned").addEventListener("click", () => gradeCurrentFlashcard("learned"));
+  document.getElementById("btn-fc-mastered").addEventListener("click", () => gradeCurrentFlashcard("mastered"));
+
+  // Typing controls (Nhìn từ viết Pinyin / Nghĩa)
+  document.getElementById("type-mode").addEventListener("change", () => nextTypingQuestion(true));
+  document.getElementById("type-filter").addEventListener("change", () => nextTypingQuestion(true));
+  document.getElementById("btn-type-reset").addEventListener("click", resetTyping);
+  document.getElementById("type-form").addEventListener("submit", handleTypingSubmit);
+  document.getElementById("btn-type-next").addEventListener("click", () => nextTypingQuestion(false));
+  document.getElementById("btn-type-hint-audio").addEventListener("click", () => {
+    if (typingState.currentWord) speakChinese(typingState.currentWord.hanzi);
+  });
+  document.getElementById("btn-type-skip").addEventListener("click", () => {
+    if (typingState.currentWord && !typingState.checked) {
+      showTypingResult(false, true);
+    }
+  });
+  document.getElementById("type-quick-status").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-set-status]");
+    if (!btn || !typingState.currentWord) return;
+    const newStatus = btn.dataset.setStatus;
+    const target = words.find((w) => w.id === typingState.currentWord.id);
+    if (target) {
+      target.status = newStatus;
+      typingState.currentWord.status = newStatus;
+      saveWords();
+      updateTypingQuickStatusButtons(newStatus);
+      showToast(`Đã đánh dấu "${target.hanzi}": ${STATUS_LABELS[newStatus]}`);
+    }
+  });
+
+  // Phím Enter chuyển câu tiếp theo ở tab luyện viết khi đã chấm xong
+  document.addEventListener("keydown", (e) => {
+    if (activeTab === "typing" && typingState.checked && e.key === "Enter") {
+      if (document.activeElement.tagName !== "BUTTON") {
+        e.preventDefault();
+        nextTypingQuestion(false);
+      }
+    }
+  });
+
+  // Phím tắt cho Flashcard (Space để lật, mũi tên trái/phải để chuyển thẻ)
+  document.addEventListener("keydown", (e) => {
+    if (activeTab !== "flashcard" || !fcDeck.length) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+
+    if (e.code === "Space") {
+      e.preventDefault();
+      flashcardEl.classList.toggle("flipped");
+    } else if (e.code === "ArrowRight") {
+      fcIndex = (fcIndex + 1) % fcDeck.length;
+      renderFlashcard();
+    } else if (e.code === "ArrowLeft") {
+      fcIndex = (fcIndex - 1 + fcDeck.length) % fcDeck.length;
+      renderFlashcard();
+    }
+  });
+
+  // Matching controls
+  document.getElementById("match-count").addEventListener("change", startMatchingGame);
+  document.getElementById("match-show-pinyin").addEventListener("change", startMatchingGame);
+  document.getElementById("btn-match-restart").addEventListener("click", startMatchingGame);
+  document.getElementById("btn-match-play-again").addEventListener("click", startMatchingGame);
+  document.getElementById("match-board").addEventListener("click", (e) => {
+    const tile = e.target.closest(".match-tile");
+    if (tile) handleMatchTileClick(tile);
+  });
+
+  // Quiz controls
+  document.getElementById("quiz-mode").addEventListener("change", nextQuizQuestion);
+  document.getElementById("btn-quiz-reset").addEventListener("click", resetQuiz);
+  document.getElementById("btn-quiz-next").addEventListener("click", nextQuizQuestion);
+  document.getElementById("quiz-options").addEventListener("click", (e) => {
+    const opt = e.target.closest(".quiz-opt");
+    if (opt) handleQuizAnswer(opt);
+  });
+}
+
+// ---------- KHỞI CHẠY ỨNG DỤNG ----------
+initSpeech();
+updateStats();
+populateTopicFilter();
+renderVocabList();
+bindEvents();
