@@ -76,6 +76,14 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.brand:hover .brand-seal {
+  transform: scale(1.05);
+  background: var(--primary-hover);
 }
 
 .brand-seal {
@@ -90,6 +98,7 @@ body {
   display: grid;
   place-items: center;
   box-shadow: 0 4px 12px rgba(196, 60, 53, 0.28);
+  transition: transform 0.16s ease, background 0.16s ease;
 }
 
 .brand h1 {
