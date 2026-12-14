@@ -3,6 +3,8 @@
    ========================================================== */
 
 const STORAGE_KEY = "hanyunote_words_v1";
+const VOICE_PREF_KEY = "hanyunote_voice_uri_v1";
+const SPEED_PREF_KEY = "hanyunote_voice_speed_v1";
 
 // Bộ từ mẫu ban đầu để người mới có thể thử ngay Flashcard, Viết đáp án, Matching & Nghe
 const STARTER_WORDS = [
@@ -204,43 +206,173 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.add("hidden"), 2500);
 }
 
-// ---------- 1. ÂM THANH TIẾNG TRUNG (Web Speech API) ----------
+// ---------- 1. ÂM THANH TIẾNG TRUNG (Web Speech API - Tối ưu tốc độ & chống mất tiếng) ----------
+let chineseVoices = [];
+let currentUtterance = null;
+let speakDelayTimer = null;
+let speakWatchdogTimer = null;
+
+function isChineseVoice(v) {
+  const lang = (v.lang || "").toLowerCase();
+  const name = (v.name || "").toLowerCase();
+  return (
+    lang.startsWith("zh") ||
+    name.includes("chinese") ||
+    name.includes("mandarin") ||
+    name.includes("普通话") ||
+    name.includes("中文")
+  );
+}
+
+function getVoicePriority(v) {
+  const lang = (v.lang || "").toLowerCase();
+  const isMainland = lang === "zh-cn" || lang === "zh_cn" || lang.startsWith("zh-cn");
+  const isLocal = Boolean(v.localService);
+
+  // Ưu tiên cao nhất: giọng cài sẵn trên máy (localService = true) -> phát ngay lập tức, không trễ, không mất tiếng
+  if (isLocal && isMainland) return 0;
+  if (isLocal) return 1;
+  if (isMainland) return 2;
+  return 3;
+}
+
+function refreshChineseVoices() {
+  if (!("speechSynthesis" in window)) return;
+  const allVoices = window.speechSynthesis.getVoices() || [];
+  const filtered = allVoices.filter(isChineseVoice).sort((a, b) => getVoicePriority(a) - getVoicePriority(b));
+
+  if (filtered.length === 0) return;
+  chineseVoices = filtered;
+
+  const select = document.getElementById("voice-select");
+  const savedUri = localStorage.getItem(VOICE_PREF_KEY) || "";
+
+  if (select) {
+    select.innerHTML = chineseVoices
+      .map((v) => {
+        const tag = v.localService ? "Nhanh - Máy" : "Online";
+        const shortName = v.name.replace(/Microsoft |Google /g, "").trim();
+        return `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(shortName)} (${tag})</option>`;
+      })
+      .join("");
+
+    const matchedSaved = chineseVoices.find((v) => v.voiceURI === savedUri);
+    speechVoice = matchedSaved || chineseVoices[0];
+    select.value = speechVoice.voiceURI;
+  } else {
+    speechVoice = chineseVoices[0];
+  }
+}
+
 function initSpeech() {
   if (!("speechSynthesis" in window)) {
     document.getElementById("speech-warning").classList.remove("hidden");
     return;
   }
 
-  const pickChineseVoice = () => {
-    const voices = window.speechSynthesis.getVoices();
-    // Ưu tiên giọng Trung Quốc đại lục (zh-CN), sau đó đến các giọng tiếng Trung khác
-    speechVoice =
-      voices.find((v) => v.lang.toLowerCase() === "zh-cn") ||
-      voices.find((v) => v.lang.toLowerCase().startsWith("zh-cn")) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith("zh")) ||
-      null;
-  };
+  // Khôi phục tốc độ đọc đã lưu
+  const savedSpeed = localStorage.getItem(SPEED_PREF_KEY);
+  const speedSelect = document.getElementById("voice-speed");
+  if (savedSpeed && speedSelect) {
+    const hasOpt = Array.from(speedSelect.options).some((o) => o.value === savedSpeed);
+    if (hasOpt) speedSelect.value = savedSpeed;
+  }
 
-  pickChineseVoice();
-  window.speechSynthesis.onvoiceschanged = pickChineseVoice;
+  refreshChineseVoices();
+  window.speechSynthesis.onvoiceschanged = refreshChineseVoices;
+
+  // Một số trình duyệt tải danh sách giọng trễ mà không bắn onvoiceschanged ngay
+  setTimeout(refreshChineseVoices, 250);
+  setTimeout(refreshChineseVoices, 1000);
 }
 
-function speakChinese(text, customRate = null) {
-  if (!text || !text.trim()) return;
+function speakChinese(text, customRate = null, forceLocalFallback = false) {
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return;
   if (!("speechSynthesis" in window)) {
     showToast("Trình duyệt không hỗ trợ đọc giọng nói.");
     return;
   }
 
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text.trim());
-  utterance.lang = "zh-CN";
-  if (speechVoice) {
-    utterance.voice = speechVoice;
+  // Nếu danh sách giọng chưa sẵn sàng lúc tải trang thì thử nạp lại ngay
+  if (chineseVoices.length === 0) {
+    refreshChineseVoices();
   }
+
+  const synth = window.speechSynthesis;
+  clearTimeout(speakDelayTimer);
+  clearTimeout(speakWatchdogTimer);
+
+  const chosenVoice = forceLocalFallback
+    ? chineseVoices.find((v) => v.localService) || speechVoice
+    : speechVoice;
+
   const speedSelect = document.getElementById("voice-speed");
-  utterance.rate = customRate !== null ? customRate : parseFloat(speedSelect.value || "1");
-  window.speechSynthesis.speak(utterance);
+  const rate = customRate !== null ? customRate : parseFloat(speedSelect?.value || "1");
+
+  const startSpeaking = () => {
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = chosenVoice?.lang || "zh-CN";
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
+    }
+    utterance.rate = rate;
+    utterance.volume = 1;
+
+    // Giữ tham chiếu toàn cục để trình duyệt không thu hồi bộ nhớ (GC) làm mất tiếng giữa chừng
+    currentUtterance = utterance;
+
+    let started = false;
+    utterance.onstart = () => {
+      started = true;
+      clearTimeout(speakWatchdogTimer);
+    };
+    utterance.onend = () => {
+      clearTimeout(speakWatchdogTimer);
+      if (currentUtterance === utterance) currentUtterance = null;
+    };
+    utterance.onerror = (event) => {
+      clearTimeout(speakWatchdogTimer);
+      if (currentUtterance === utterance) currentUtterance = null;
+      // Bỏ qua lỗi "canceled"/"interrupted" khi người dùng bấm sang từ khác
+      if (event.error === "canceled" || event.error === "interrupted") return;
+
+      // Nếu giọng Online bị lỗi mạng/rớt tiếng, tự động chuyển sang giọng máy nếu có
+      if (!forceLocalFallback && chosenVoice && !chosenVoice.localService) {
+        const localVoice = chineseVoices.find((v) => v.localService);
+        if (localVoice) {
+          speakChinese(cleanText, customRate, true);
+        }
+      }
+    };
+
+    // Sửa lỗi Chrome hay bị treo ở trạng thái paused
+    if (synth.paused) {
+      synth.resume();
+    }
+    synth.speak(utterance);
+
+    // Chống kẹt giọng Online: nếu sau 2.2 giây vẫn chưa phát tiếng -> tự chuyển sang giọng máy hoặc phát lại
+    if (!forceLocalFallback && chosenVoice && !chosenVoice.localService) {
+      speakWatchdogTimer = setTimeout(() => {
+        if (!started && currentUtterance === utterance) {
+          const localVoice = chineseVoices.find((v) => v.localService);
+          if (localVoice) {
+            speakChinese(cleanText, customRate, true);
+          }
+        }
+      }, 2200);
+    }
+  };
+
+  // Lỗi kinh điển của Chrome/Edge: gọi cancel() rồi speak() ngay lập tức cùng 1 nhịp sẽ bị nuốt mất tiếng.
+  // Chỉ cancel khi thực sự đang phát/chờ và đợi 60ms trước khi phát câu mới.
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    speakDelayTimer = setTimeout(startSpeaking, 60);
+  } else {
+    startSpeaking();
+  }
 }
 
 // ---------- 2. THỐNG KÊ & ĐIỀU HƯỚNG TAB ----------
@@ -1330,6 +1462,20 @@ function bindEvents() {
   document.getElementById("match-board").addEventListener("click", (e) => {
     const tile = e.target.closest(".match-tile");
     if (tile) handleMatchTileClick(tile);
+  });
+
+  // Chọn giọng đọc & tốc độ đọc
+  document.getElementById("voice-select").addEventListener("change", (e) => {
+    const uri = e.target.value;
+    const found = chineseVoices.find((v) => v.voiceURI === uri);
+    if (found) {
+      speechVoice = found;
+      localStorage.setItem(VOICE_PREF_KEY, uri);
+      speakChinese("你好");
+    }
+  });
+  document.getElementById("voice-speed").addEventListener("change", (e) => {
+    localStorage.setItem(SPEED_PREF_KEY, e.target.value);
   });
 
   // Quiz controls

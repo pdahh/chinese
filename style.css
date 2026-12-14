@@ -192,6 +192,7 @@ body {
   font-family: inherit;
   font-size: 0.84rem;
   color: var(--text);
+  max-width: 195px;
 }
 
 /* ---------- Main & Cards ---------- */

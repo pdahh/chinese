@@ -54,11 +54,15 @@
       <button class="nav-tab" data-tab="quiz">🎧 Trắc nghiệm & Nghe</button>
 
       <div class="audio-settings">
-        <label for="voice-speed" title="Tốc độ đọc tiếng Trung">🔊 Tốc độ:</label>
-        <select id="voice-speed">
-          <option value="1">Bình thường (1.0x)</option>
-          <option value="0.75">Chậm (0.75x)</option>
-          <option value="0.55">Rất chậm (0.55x)</option>
+        <label for="voice-select" title="Chọn giọng đọc tiếng Trung">🔊 Giọng:</label>
+        <select id="voice-select" aria-label="Chọn giọng đọc tiếng Trung">
+          <option value="">Tự động (Nhanh nhất)</option>
+        </select>
+        <select id="voice-speed" aria-label="Tốc độ đọc tiếng Trung" title="Tốc độ đọc tiếng Trung">
+          <option value="1.2">Nhanh (1.2x)</option>
+          <option value="1" selected>Chuẩn (1.0x)</option>
+          <option value="0.8">Chậm (0.8x)</option>
+          <option value="0.6">Rất chậm (0.6x)</option>
         </select>
       </div>
     </nav>
