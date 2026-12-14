@@ -400,10 +400,54 @@ function switchTab(tabName) {
 
   // Khởi tạo / cập nhật bài tập mỗi khi chuyển sang tab tương ứng
   if (tabName === "vocab") renderVocabList();
+  if (tabName === "search") {
+    renderDictionarySearch();
+    setTimeout(() => document.getElementById("dict-search-input")?.focus(), 50);
+  }
   if (tabName === "flashcard") buildFlashcardDeck(false);
   if (tabName === "typing") nextTypingQuestion(true);
   if (tabName === "matching") startMatchingGame();
   if (tabName === "quiz") nextQuizQuestion();
+}
+
+// ---------- TÌM KIẾM THÔNG MINH (KHÔNG CẦN DẤU PINYIN / TIẾNG VIỆT) ----------
+function stripAllDiacritics(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+function matchesSearchQuery(item, rawQuery) {
+  const q = String(rawQuery || "").trim().toLowerCase();
+  if (!q) return true;
+
+  const qNoAccent = stripAllDiacritics(q);
+  const qCompact = qNoAccent.replace(/\s+/g, "");
+
+  const hanzi = (item.hanzi || "").toLowerCase();
+  const pinyin = (item.pinyin || "").toLowerCase();
+  const pinyinNoAccent = stripAllDiacritics(pinyin);
+  const pinyinCompact = pinyinNoAccent.replace(/\s+/g, "");
+  const meaning = (item.meaning || "").toLowerCase();
+  const meaningNoAccent = stripAllDiacritics(meaning);
+  const topic = stripAllDiacritics(item.topic || "");
+  const exZh = (item.exampleZh || "").toLowerCase();
+  const exViNoAccent = stripAllDiacritics(item.exampleVi || "");
+
+  return (
+    hanzi.includes(q) ||
+    pinyin.includes(q) ||
+    pinyinNoAccent.includes(qNoAccent) ||
+    (qCompact.length >= 2 && pinyinCompact.includes(qCompact)) ||
+    meaning.includes(q) ||
+    meaningNoAccent.includes(qNoAccent) ||
+    topic.includes(qNoAccent) ||
+    exZh.includes(q) ||
+    exViNoAccent.includes(qNoAccent)
+  );
 }
 
 // ---------- 3. TAB KHO TỪ VỰNG (CRUD + TÌM KIẾM + SAO LƯU) ----------
@@ -432,15 +476,7 @@ function renderVocabList() {
     const matchStatus = statusFilter === "all" || w.status === statusFilter;
 
     if (!matchTopic || !matchStatus) return false;
-    if (!query) return true;
-
-    return (
-      w.hanzi.toLowerCase().includes(query) ||
-      (w.pinyin || "").toLowerCase().includes(query) ||
-      w.meaning.toLowerCase().includes(query) ||
-      (w.exampleZh || "").toLowerCase().includes(query) ||
-      (w.exampleVi || "").toLowerCase().includes(query)
-    );
+    return matchesSearchQuery(w, query);
   });
 
   if (filtered.length === 0) {
@@ -626,6 +662,191 @@ function importJson(file) {
     }
   };
   reader.readAsText(file);
+}
+
+// ---------- 3.5. TAB TÌM KIẾM & TRA TỪ ĐIỂN ----------
+function getBuiltinDictionary() {
+  return typeof BUILTIN_DICTIONARY !== "undefined" && Array.isArray(BUILTIN_DICTIONARY)
+    ? BUILTIN_DICTIONARY
+    : [];
+}
+
+function populateDictTopicFilter() {
+  const select = document.getElementById("dict-topic-filter");
+  if (!select) return;
+  const topics = [...new Set(getBuiltinDictionary().map((d) => d.topic).filter(Boolean))].sort();
+  select.innerHTML =
+    '<option value="all">Tất cả chủ đề</option>' +
+    topics.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+}
+
+function renderDictionarySearch() {
+  const grid = document.getElementById("dict-results-grid");
+  const countEl = document.getElementById("dict-result-count");
+  const query = document.getElementById("dict-search-input").value.trim();
+  const scope = document.getElementById("dict-scope").value;
+  const topicFilter = document.getElementById("dict-topic-filter").value;
+
+  // Cập nhật thanh tra cứu mở rộng (Hanzii / Google Dịch / Tự thêm)
+  const extBox = document.getElementById("dict-external-box");
+  if (query) {
+    extBox.classList.remove("hidden");
+    document.getElementById("dict-ext-term").textContent = query;
+    const encoded = encodeURIComponent(query);
+    document.getElementById("ext-hanzii").href = `https://hanzii.net/search/word/${encoded}?hl=vi`;
+    document.getElementById("ext-google").href = `https://translate.google.com/?sl=auto&tl=vi&text=${encoded}&op=translate`;
+  } else {
+    extBox.classList.add("hidden");
+  }
+
+  const savedHanziSet = new Set(words.map((w) => w.hanzi.trim()));
+  const results = [];
+
+  // 1. Tìm trong kho từ cá nhân
+  if (scope === "all" || scope === "mine") {
+    words.forEach((w) => {
+      if (topicFilter !== "all" && w.topic !== topicFilter) return;
+      if (matchesSearchQuery(w, query)) {
+        results.push({ ...w, _source: "mine", _inVocab: true });
+      }
+    });
+  }
+
+  // 2. Tìm trong từ điển có sẵn
+  if (scope === "all" || scope === "dict") {
+    const shownMineHanzi = new Set(results.map((r) => r.hanzi.trim()));
+    getBuiltinDictionary().forEach((d, idx) => {
+      if (topicFilter !== "all" && d.topic !== topicFilter) return;
+      // Khi chọn "all", tránh hiện trùng từ đã hiển thị từ kho cá nhân
+      if (scope === "all" && shownMineHanzi.has(d.hanzi.trim())) return;
+      if (matchesSearchQuery(d, query)) {
+        results.push({
+          ...d,
+          _source: "dict",
+          _dictIndex: idx,
+          _inVocab: savedHanziSet.has(d.hanzi.trim()),
+        });
+      }
+    });
+  }
+
+  countEl.textContent = `${results.length} kết quả`;
+
+  if (results.length === 0) {
+    grid.innerHTML = `
+      <div class="card empty-state" style="grid-column: 1 / -1;">
+        <p>Không tìm thấy từ "<strong>${escapeHtml(query)}</strong>" trong kho và từ điển tích hợp.</p>
+        <p style="margin-top:8px; font-size:0.9rem;">Bạn có thể bấm <strong>📖 Hanzii</strong>, <strong>🌐 Google Dịch</strong> hoặc <strong>➕ Tự nhập từ này vào kho</strong> ngay phía trên!</p>
+      </div>
+    `;
+    return;
+  }
+
+  // Giới hạn hiển thị 60 kết quả đầu để trang luôn mượt khi chưa gõ từ khóa
+  const visible = query ? results : results.slice(0, 60);
+
+  grid.innerHTML = visible
+    .map((item) => {
+      const isMine = item._source === "mine";
+      const statusHtml = isMine
+        ? `<span class="status-badge status-${escapeHtml(item.status)}">${STATUS_LABELS[item.status] || STATUS_LABELS.unlearned}</span>`
+        : "";
+
+      const actionBtn = isMine
+        ? `<button type="button" class="mini-btn" data-dict-action="edit-mine" data-id="${escapeHtml(item.id)}">✏️ Sửa trong kho</button>`
+        : item._inVocab
+        ? `<span class="mini-btn mastered-on" style="cursor:default;">✅ Đã có trong kho</span>`
+        : `<button type="button" class="mini-btn audio" data-dict-action="add-from-dict" data-index="${item._dictIndex}">➕ Lưu vào kho</button>`;
+
+      return `
+        <article class="word-card ${isMine ? `status-${escapeHtml(item.status)}` : ""}" data-hanzi="${escapeHtml(item.hanzi)}" data-example="${escapeHtml(item.exampleZh || "")}">
+          <div class="word-card-top">
+            <div>
+              <div class="word-hanzi">${escapeHtml(item.hanzi)}</div>
+              ${item.pinyin ? `<div class="word-pinyin">${escapeHtml(item.pinyin)}</div>` : ""}
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+              <span class="source-badge ${isMine ? "source-mine" : "source-dict"}">
+                ${isMine ? "Kho của tôi" : "Từ điển"}
+              </span>
+              ${item.topic ? `<span class="topic-badge">${escapeHtml(item.topic)}</span>` : ""}
+            </div>
+          </div>
+
+          <div class="word-meaning">${escapeHtml(item.meaning)}</div>
+
+          ${
+            item.exampleZh
+              ? `
+            <div class="word-example">
+              <div class="word-example-row">
+                <span class="word-example-zh">${escapeHtml(item.exampleZh)}</span>
+                <button type="button" class="mini-btn audio" data-dict-action="speak-example" title="Nghe câu ví dụ">🗣️</button>
+              </div>
+              ${item.exampleVi ? `<div class="word-example-vi">${escapeHtml(item.exampleVi)}</div>` : ""}
+            </div>
+          `
+              : ""
+          }
+
+          <div class="word-actions">
+            <div class="word-audio-btns">
+              <button type="button" class="mini-btn audio" data-dict-action="speak">🔊 Nghe</button>
+              <button type="button" class="mini-btn audio" data-dict-action="speak-slow">🐢 Chậm</button>
+            </div>
+            <div class="word-manage-btns">
+              ${statusHtml}
+              ${actionBtn}
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function addWordFromDictionary(dictIndex) {
+  const dict = getBuiltinDictionary();
+  const entry = dict[dictIndex];
+  if (!entry) return;
+
+  const exists = words.some((w) => w.hanzi.trim() === entry.hanzi.trim());
+  if (exists) {
+    showToast(`Từ "${entry.hanzi}" đã có trong kho của bạn.`);
+    renderDictionarySearch();
+    return;
+  }
+
+  words.unshift({
+    id: generateId(),
+    hanzi: entry.hanzi,
+    pinyin: entry.pinyin || "",
+    meaning: entry.meaning,
+    topic: entry.topic || "Chung",
+    exampleZh: entry.exampleZh || "",
+    exampleVi: entry.exampleVi || "",
+    status: "unlearned",
+    createdAt: Date.now(),
+  });
+  saveWords();
+  renderDictionarySearch();
+  showToast(`Đã lưu "${entry.hanzi}" vào kho từ vựng! ➕`);
+}
+
+function quickAddSearchTermToForm() {
+  const term = document.getElementById("dict-search-input").value.trim();
+  switchTab("vocab");
+  resetWordForm();
+  if (!term) return;
+
+  // Nếu chứa ký tự chữ Hán -> điền sẵn vào ô Chữ Hán, ngược lại điền vào Nghĩa tiếng Việt
+  if (/[\u4e00-\u9fff]/.test(term)) {
+    document.getElementById("input-hanzi").value = term;
+    document.getElementById("input-pinyin").focus();
+  } else {
+    document.getElementById("input-meaning").value = term;
+    document.getElementById("input-hanzi").focus();
+  }
 }
 
 // ---------- 4. TAB FLASHCARD ----------
@@ -1464,6 +1685,33 @@ function bindEvents() {
     if (tile) handleMatchTileClick(tile);
   });
 
+  // Tab Tìm kiếm & Tra từ điển
+  document.getElementById("dict-search-input").addEventListener("input", renderDictionarySearch);
+  document.getElementById("dict-scope").addEventListener("change", renderDictionarySearch);
+  document.getElementById("dict-topic-filter").addEventListener("change", renderDictionarySearch);
+  document.getElementById("btn-dict-clear").addEventListener("click", () => {
+    const input = document.getElementById("dict-search-input");
+    input.value = "";
+    input.focus();
+    renderDictionarySearch();
+  });
+  document.getElementById("btn-dict-quick-add").addEventListener("click", quickAddSearchTermToForm);
+  document.getElementById("dict-results-grid").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-dict-action]");
+    if (!btn) return;
+    const card = btn.closest(".word-card");
+    const action = btn.dataset.dictAction;
+
+    if (action === "speak") speakChinese(card?.dataset.hanzi || "");
+    if (action === "speak-slow") speakChinese(card?.dataset.hanzi || "", 0.6);
+    if (action === "speak-example") speakChinese(card?.dataset.example || "");
+    if (action === "add-from-dict") addWordFromDictionary(parseInt(btn.dataset.index, 10));
+    if (action === "edit-mine") {
+      switchTab("vocab");
+      startEditWord(btn.dataset.id);
+    }
+  });
+
   // Chọn giọng đọc & tốc độ đọc
   document.getElementById("voice-select").addEventListener("change", (e) => {
     const uri = e.target.value;
@@ -1492,5 +1740,6 @@ function bindEvents() {
 initSpeech();
 updateStats();
 populateTopicFilter();
+populateDictTopicFilter();
 renderVocabList();
 bindEvents();

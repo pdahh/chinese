@@ -684,6 +684,91 @@ select:focus {
   color: var(--text-muted);
 }
 
+/* ---------- Tab 1.5: Search & Dictionary ---------- */
+.search-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.search-hero-head h2 {
+  font-size: 1.15rem;
+  margin-bottom: 4px;
+}
+
+.search-hero-head code {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 0.84rem;
+  color: var(--primary);
+}
+
+.search-big-row {
+  display: flex;
+  gap: 10px;
+}
+
+.search-big-input {
+  flex: 1;
+  font-size: 1.02rem !important;
+  padding: 12px 15px !important;
+}
+
+.search-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dict-external-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px dashed var(--border);
+  font-size: 0.88rem;
+}
+
+.dict-ext-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dict-ext-links a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.source-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.source-mine {
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid #bee6cf;
+}
+
+.source-dict {
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid #bdd8f4;
+}
+
 /* ---------- Exercise Shared Toolbar ---------- */
 .exercise-toolbar {
   display: flex;

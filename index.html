@@ -48,6 +48,7 @@
     <!-- Thanh điều hướng (Tabs) -->
     <nav class="main-nav container" aria-label="Chức năng chính">
       <button class="nav-tab active" data-tab="vocab">📚 Kho từ vựng</button>
+      <button class="nav-tab" data-tab="search">🔍 Tìm kiếm & Tra từ</button>
       <button class="nav-tab" data-tab="flashcard">🃏 Flashcard</button>
       <button class="nav-tab" data-tab="typing">✍️ Nhìn từ viết đáp án</button>
       <button class="nav-tab" data-tab="matching">🧩 Ghép thẻ</button>
@@ -239,6 +240,57 @@
           <div id="vocab-grid" class="vocab-grid"></div>
         </div>
       </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 1.5: TÌM KIẾM & TRA TỪ ĐIỂN
+         ========================================== -->
+    <section id="tab-search" class="tab-panel">
+      <div class="card search-hero-card">
+        <div class="search-hero-head">
+          <h2>🔍 Tìm kiếm & Tra từ vựng Trung - Việt</h2>
+          <p class="subtitle">Gõ chữ Hán (<code>谢谢</code>), Pinyin không cần dấu (<code>xie xie</code>), hoặc tiếng Việt không cần dấu (<code>cam on</code>).</p>
+        </div>
+
+        <div class="search-big-row">
+          <input
+            type="search"
+            id="dict-search-input"
+            class="search-big-input"
+            placeholder="Nhập từ cần tìm... (Ví dụ: 奶茶, duoshao, trà sữa, xin lỗi...)"
+            autocomplete="off"
+          />
+          <button type="button" id="btn-dict-clear" class="btn btn-outline">Xóa</button>
+        </div>
+
+        <div class="search-filter-row">
+          <div class="toolbar-group">
+            <label for="dict-scope">Nguồn tìm:</label>
+            <select id="dict-scope">
+              <option value="all">Tất cả (Kho của tôi + Từ điển)</option>
+              <option value="mine">Chỉ trong kho từ của tôi</option>
+              <option value="dict">Chỉ trong từ điển có sẵn</option>
+            </select>
+            <label for="dict-topic-filter">Chủ đề từ điển:</label>
+            <select id="dict-topic-filter">
+              <option value="all">Tất cả chủ đề</option>
+            </select>
+          </div>
+          <span id="dict-result-count" class="badge-counter">0 kết quả</span>
+        </div>
+
+        <!-- Liên kết tra cứu mở rộng khi cần tra từ hiếm -->
+        <div id="dict-external-box" class="dict-external-box hidden">
+          <span>Tra mở rộng từ "<strong id="dict-ext-term"></strong>":</span>
+          <div class="dict-ext-links">
+            <a id="ext-hanzii" href="#" target="_blank" rel="noopener noreferrer" class="mini-btn">📖 Hanzii</a>
+            <a id="ext-google" href="#" target="_blank" rel="noopener noreferrer" class="mini-btn">🌐 Google Dịch</a>
+            <button type="button" id="btn-dict-quick-add" class="mini-btn audio">➕ Tự nhập từ này vào kho</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="dict-results-grid" class="vocab-grid" style="margin-top: 16px;"></div>
     </section>
 
     <!-- ==========================================
@@ -526,6 +578,7 @@
   <!-- Toast thông báo nhỏ -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="dictionary.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
