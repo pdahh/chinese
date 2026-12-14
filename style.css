@@ -112,6 +112,24 @@ body {
   color: var(--text-muted);
 }
 
+.profile-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
+.profile-bar select {
+  padding: 5px 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border-radius: 8px;
+  max-width: 165px;
+}
+
 .stats-bar {
   display: flex;
   gap: 10px;
@@ -392,6 +410,16 @@ body {
   background: #fcebd0;
 }
 
+.btn-danger-soft {
+  background: #fdecec;
+  border-color: #f4c2c2;
+  color: var(--danger);
+}
+
+.btn-danger-soft:hover {
+  background: #fbd9d9;
+}
+
 .btn-icon {
   background: var(--surface-soft);
   border: 1px solid var(--border);
@@ -519,6 +547,13 @@ select:focus {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.reset-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }
 
 .file-label {

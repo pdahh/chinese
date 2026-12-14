@@ -6,6 +6,7 @@ const STORAGE_KEY = "hanyunote_words_v1";
 const VOICE_PREF_KEY = "hanyunote_voice_uri_v1";
 const SPEED_PREF_KEY = "hanyunote_voice_speed_v1";
 const ACTIVITY_KEY = "hanyunote_activity_v1";
+const PROFILES_META_KEY = "hanyunote_profiles_v1";
 const SRS_INTERVAL_DAYS = [1, 3, 7, 14, 30];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -108,6 +109,7 @@ const STATUS_LABELS = {
 };
 
 // Trạng thái ứng dụng (App State)
+let profilesMeta = loadProfilesMeta();
 let words = loadWords();
 let activityData = loadActivity();
 let activeTab = "vocab";
@@ -155,6 +157,169 @@ let quizState = {
   totalAnswered: 0,
 };
 
+// ---------- Quản lý Hồ sơ người học (Multi-Profile) ----------
+function loadProfilesMeta() {
+  const fallback = { activeId: "default", list: [{ id: "default", name: "Hồ sơ mặc định" }] };
+  try {
+    const raw = localStorage.getItem(PROFILES_META_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.list) || parsed.list.length === 0) return fallback;
+    const validActive = parsed.list.some((p) => p.id === parsed.activeId)
+      ? parsed.activeId
+      : parsed.list[0].id;
+    return { activeId: validActive, list: parsed.list };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveProfilesMeta() {
+  localStorage.setItem(PROFILES_META_KEY, JSON.stringify(profilesMeta));
+}
+
+function getActiveProfile() {
+  return profilesMeta.list.find((p) => p.id === profilesMeta.activeId) || profilesMeta.list[0];
+}
+
+function getWordsStorageKey(profileId = profilesMeta.activeId) {
+  return profileId === "default" ? STORAGE_KEY : `${STORAGE_KEY}_${profileId}`;
+}
+
+function getActivityStorageKey(profileId = profilesMeta.activeId) {
+  return profileId === "default" ? ACTIVITY_KEY : `${ACTIVITY_KEY}_${profileId}`;
+}
+
+function renderProfileSelector() {
+  const select = document.getElementById("profile-select");
+  const delBtn = document.getElementById("btn-profile-delete");
+  if (!select) return;
+
+  select.innerHTML = profilesMeta.list
+    .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`)
+    .join("");
+  select.value = profilesMeta.activeId;
+
+  if (delBtn) {
+    delBtn.disabled = profilesMeta.list.length <= 1;
+    delBtn.style.opacity = profilesMeta.list.length <= 1 ? "0.4" : "1";
+  }
+}
+
+function reloadActiveProfileState() {
+  stopMatchTimer();
+  dialogueStopFlag = true;
+  selectedLessonId = null;
+  activeLessonScopeId = null;
+  srsQueue = [];
+  srsCurrentWord = null;
+  document.getElementById("srs-review-box")?.classList.add("hidden");
+
+  words = loadWords();
+  activityData = loadActivity();
+
+  renderProfileSelector();
+  updateStats();
+  updateStreakUI();
+  populateTopicFilter();
+  resetWordForm();
+  updateLessonScopeBanner();
+  switchTab(activeTab);
+}
+
+function switchProfile(profileId) {
+  if (!profilesMeta.list.some((p) => p.id === profileId)) return;
+  profilesMeta.activeId = profileId;
+  saveProfilesMeta();
+  reloadActiveProfileState();
+  showToast(`Đã chuyển sang: ${getActiveProfile().name} 👤`);
+}
+
+function createNewProfile() {
+  const name = prompt("Nhập tên hồ sơ người học mới (ví dụ: Minh, Lan, HSK 3.0...):");
+  if (!name || !name.trim()) return;
+  const newId = "p_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 5);
+  profilesMeta.list.push({ id: newId, name: name.trim() });
+  profilesMeta.activeId = newId;
+  saveProfilesMeta();
+
+  // Khởi tạo hồ sơ mới hoàn toàn trống (0 từ) để người mới tự học từ đầu
+  localStorage.setItem(getWordsStorageKey(newId), "[]");
+  localStorage.setItem(getActivityStorageKey(newId), JSON.stringify({ goal: 10, history: {} }));
+
+  reloadActiveProfileState();
+  showToast(`Đã tạo hồ sơ "${name.trim()}" (0 từ) 👤`);
+}
+
+function renameCurrentProfile() {
+  const current = getActiveProfile();
+  const nextName = prompt("Đổi tên hồ sơ:", current.name);
+  if (!nextName || !nextName.trim()) return;
+  current.name = nextName.trim();
+  saveProfilesMeta();
+  renderProfileSelector();
+  showToast(`Đã đổi tên thành "${current.name}" ✏️`);
+}
+
+function deleteCurrentProfile() {
+  if (profilesMeta.list.length <= 1) {
+    showToast("Cần giữ lại ít nhất 1 hồ sơ.");
+    return;
+  }
+  const current = getActiveProfile();
+  if (!confirm(`Bạn có chắc muốn XÓA vĩnh viễn hồ sơ "${current.name}" cùng toàn bộ từ vựng của hồ sơ này?`)) {
+    return;
+  }
+
+  localStorage.removeItem(getWordsStorageKey(current.id));
+  localStorage.removeItem(getActivityStorageKey(current.id));
+  profilesMeta.list = profilesMeta.list.filter((p) => p.id !== current.id);
+  profilesMeta.activeId = profilesMeta.list[0].id;
+  saveProfilesMeta();
+  reloadActiveProfileState();
+  showToast(`Đã xóa hồ sơ "${current.name}".`);
+}
+
+function resetProgressOnly() {
+  const profileName = getActiveProfile().name;
+  if (
+    !confirm(
+      `Reset tiến độ của "${profileName}"?\n\n- Giữ nguyên toàn bộ ${words.length} từ vựng\n- Đưa tất cả về trạng thái "Chưa học"\n- Đặt lại chuỗi ngày học và lịch ôn SRS về 0`
+    )
+  ) {
+    return;
+  }
+
+  words.forEach((w) => {
+    w.status = "unlearned";
+    w.srsLevel = 0;
+    w.nextReviewAt = null;
+  });
+  activityData.history = {};
+  saveActivity();
+  saveWords();
+  reloadActiveProfileState();
+  showToast("Đã reset toàn bộ tiến độ về Chưa học 🔄");
+}
+
+function resetClearAllWords() {
+  const profileName = getActiveProfile().name;
+  if (
+    !confirm(
+      `XÓA SẠCH toàn bộ kho từ của "${profileName}" về 0 từ?\n\n(Mẹo: Bạn có thể bấm "⬇️ Xuất JSON" trước để sao lưu nếu cần!)`
+    )
+  ) {
+    return;
+  }
+
+  words = [];
+  activityData.history = {};
+  saveActivity();
+  saveWords();
+  reloadActiveProfileState();
+  showToast("Đã xóa sạch kho từ về 0 từ 🗑️");
+}
+
 // ---------- Tiện ích chung ----------
 function normalizeStatus(item) {
   if (item && ["unlearned", "learned", "mastered"].includes(item.status)) {
@@ -165,14 +330,28 @@ function normalizeStatus(item) {
 }
 
 function loadWords() {
+  const key = getWordsStorageKey();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(STARTER_WORDS));
-      return [...STARTER_WORDS];
+    const raw = localStorage.getItem(key);
+    if (raw === null) {
+      if (profilesMeta.activeId === "default") {
+        localStorage.setItem(key, JSON.stringify(STARTER_WORDS));
+        return STARTER_WORDS.map((item) => ({
+          ...item,
+          srsLevel: item.status === "mastered" ? 3 : item.status === "learned" ? 1 : 0,
+          nextReviewAt:
+            item.status === "learned"
+              ? Date.now() - 1000
+              : item.status === "mastered"
+              ? Date.now() + 7 * DAY_MS
+              : null,
+        }));
+      }
+      localStorage.setItem(key, "[]");
+      return [];
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...STARTER_WORDS];
+    if (!Array.isArray(parsed)) return [];
     return parsed.map((item) => {
       const status = normalizeStatus(item);
       return {
@@ -190,7 +369,7 @@ function loadWords() {
       };
     });
   } catch {
-    return [...STARTER_WORDS];
+    return [];
   }
 }
 
@@ -204,7 +383,7 @@ function getTodayKey(offsetDays = 0) {
 
 function loadActivity() {
   try {
-    const raw = localStorage.getItem(ACTIVITY_KEY);
+    const raw = localStorage.getItem(getActivityStorageKey());
     if (!raw) return { goal: 10, history: {} };
     const parsed = JSON.parse(raw);
     return {
@@ -217,7 +396,7 @@ function loadActivity() {
 }
 
 function saveActivity() {
-  localStorage.setItem(ACTIVITY_KEY, JSON.stringify(activityData));
+  localStorage.setItem(getActivityStorageKey(), JSON.stringify(activityData));
   updateStreakUI();
 }
 
@@ -310,7 +489,7 @@ function setWordStatusWithSrs(word, newStatus, countActivity = true) {
 }
 
 function saveWords() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(words));
+  localStorage.setItem(getWordsStorageKey(), JSON.stringify(words));
   updateStats();
   populateTopicFilter();
   if (activeTab === "roadmap") {
@@ -2506,12 +2685,22 @@ function bindEvents() {
   document.getElementById("filter-topic").addEventListener("change", renderVocabList);
   document.getElementById("filter-status").addEventListener("change", renderVocabList);
 
-  // Sao lưu / Khôi phục JSON
+  // Hồ sơ người học (Profile switcher)
+  document.getElementById("profile-select").addEventListener("change", (e) => {
+    switchProfile(e.target.value);
+  });
+  document.getElementById("btn-profile-add").addEventListener("click", createNewProfile);
+  document.getElementById("btn-profile-rename").addEventListener("click", renameCurrentProfile);
+  document.getElementById("btn-profile-delete").addEventListener("click", deleteCurrentProfile);
+
+  // Sao lưu / Khôi phục JSON & Reset
   document.getElementById("btn-export").addEventListener("click", exportJson);
   document.getElementById("input-import").addEventListener("change", (e) => {
     importJson(e.target.files[0]);
     e.target.value = "";
   });
+  document.getElementById("btn-reset-progress").addEventListener("click", resetProgressOnly);
+  document.getElementById("btn-reset-empty").addEventListener("click", resetClearAllWords);
 
   // Sự kiện trên danh sách thẻ từ vựng (Event Delegation)
   document.getElementById("vocab-grid").addEventListener("click", (e) => {
@@ -2726,6 +2915,7 @@ function bindEvents() {
 }
 
 // ---------- KHỞI CHẠY ỨNG DỤNG ----------
+renderProfileSelector();
 initSpeech();
 updateStats();
 updateStreakUI();

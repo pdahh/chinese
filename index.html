@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <!-- Phần đầu trang (Header) -->
@@ -23,6 +23,15 @@
           <p class="subtitle">Sổ từ vựng & luyện tập tiếng Trung cá nhân</p>
         </div>
       </a>
+
+      <!-- Chuyển đổi hồ sơ người học (nhiều người dùng chung máy) -->
+      <div class="profile-bar" aria-label="Hồ sơ người học">
+        <label for="profile-select" title="Chọn hồ sơ người học">👤</label>
+        <select id="profile-select" aria-label="Chọn hồ sơ người học"></select>
+        <button type="button" id="btn-profile-add" class="mini-btn" title="Tạo hồ sơ mới (trống 0 từ)">➕</button>
+        <button type="button" id="btn-profile-rename" class="mini-btn" title="Đổi tên hồ sơ hiện tại">✏️</button>
+        <button type="button" id="btn-profile-delete" class="mini-btn danger" title="Xóa hồ sơ hiện tại">🗑️</button>
+      </div>
 
       <!-- Thống kê nhanh -->
       <div class="stats-bar" aria-label="Thống kê học tập">
@@ -225,15 +234,23 @@
             </button>
           </form>
 
-          <!-- Sao lưu & khôi phục dữ liệu -->
+          <!-- Sao lưu, khôi phục & Reset dữ liệu -->
           <div class="backup-box">
-            <p class="backup-note">💾 Dữ liệu tự động lưu trên trình duyệt của bạn.</p>
+            <p class="backup-note">💾 Dữ liệu tự động lưu riêng cho hồ sơ đang chọn.</p>
             <div class="backup-actions">
-              <button type="button" id="btn-export" class="btn btn-outline btn-sm">⬇️ Xuất file JSON</button>
+              <button type="button" id="btn-export" class="btn btn-outline btn-sm">⬇️ Xuất JSON</button>
               <label class="btn btn-outline btn-sm file-label">
-                ⬆️ Nhập file JSON
+                ⬆️ Nhập JSON
                 <input type="file" id="input-import" accept=".json" hidden />
               </label>
+            </div>
+            <div class="reset-actions">
+              <button type="button" id="btn-reset-progress" class="btn btn-warn btn-sm" title="Giữ nguyên từ, đưa toàn bộ về Chưa học & xóa chuỗi ngày">
+                🔄 Reset tiến độ
+              </button>
+              <button type="button" id="btn-reset-empty" class="btn btn-danger-soft btn-sm" title="Xóa toàn bộ từ vựng của hồ sơ hiện tại về 0">
+                🗑️ Xóa sạch về 0 từ
+              </button>
             </div>
           </div>
         </aside>
@@ -733,8 +750,8 @@
   <!-- Toast thông báo nhỏ -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="hsk3_roadmap.js?v=6"></script>
-  <script src="dictionary.js?v=6"></script>
-  <script src="script.js?v=6"></script>
+  <script src="hsk3_roadmap.js?v=7"></script>
+  <script src="dictionary.js?v=7"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
