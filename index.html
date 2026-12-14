@@ -42,13 +42,18 @@
           <span class="stat-label">Đã thuộc</span>
           <strong id="stat-mastered">0</strong>
         </div>
+        <div class="stat-pill stat-streak" title="Chuỗi ngày học liên tiếp">
+          <span class="stat-label">🔥 Chuỗi</span>
+          <strong><span id="stat-streak">0</span> ngày</strong>
+        </div>
       </div>
     </div>
 
     <!-- Thanh điều hướng (Tabs) -->
     <nav class="main-nav container" aria-label="Chức năng chính">
       <button class="nav-tab active" data-tab="vocab">📚 Kho từ vựng</button>
-      <button class="nav-tab" data-tab="search">🔍 Tìm kiếm & Tra từ</button>
+      <button class="nav-tab" data-tab="roadmap">🗺️ Lộ trình HSK 3.0</button>
+      <button class="nav-tab" data-tab="search">🔍 Tra từ</button>
       <button class="nav-tab" data-tab="flashcard">🃏 Flashcard</button>
       <button class="nav-tab" data-tab="typing">✍️ Nhìn từ viết đáp án</button>
       <button class="nav-tab" data-tab="matching">🧩 Ghép thẻ</button>
@@ -73,6 +78,17 @@
     <!-- Thông báo trạng thái âm thanh (hiện nếu trình duyệt không hỗ trợ) -->
     <div id="speech-warning" class="banner-warning hidden">
       ⚠️ Trình duyệt hiện tại không hỗ trợ đọc giọng tiếng Trung (Web Speech API). Hãy thử dùng Chrome hoặc Edge bản mới nhất.
+    </div>
+
+    <!-- Thanh báo đang luyện riêng 1 bài trong Lộ trình HSK 3.0 -->
+    <div id="lesson-scope-banner" class="lesson-scope-banner hidden">
+      <div>
+        🎯 Đang luyện riêng bộ từ của: <strong id="lesson-scope-name"></strong>
+      </div>
+      <div class="toolbar-group">
+        <button type="button" id="btn-scope-back" class="btn btn-outline btn-sm">← Về bài học</button>
+        <button type="button" id="btn-scope-clear" class="btn btn-soft btn-sm">✕ Luyện tất cả từ</button>
+      </div>
     </div>
 
     <!-- ==========================================
@@ -168,7 +184,12 @@
             </div>
 
             <div class="form-group">
-              <label for="input-example">Câu ví dụ tiếng Trung (để luyện nghe)</label>
+              <div class="label-with-action">
+                <label for="input-example">Câu ví dụ tiếng Trung (để luyện nghe)</label>
+                <button type="button" id="btn-suggest-example" class="link-btn" title="Tự động gợi ý câu kết hợp với các từ bạn đã học">
+                  ✨ Gợi ý từ từ đã học
+                </button>
+              </div>
               <div class="input-with-btn">
                 <input
                   type="text"
@@ -178,6 +199,7 @@
                 />
                 <button type="button" id="btn-preview-example" class="btn btn-icon" title="Nghe thử câu ví dụ">🗣️</button>
               </div>
+              <div id="form-suggest-info" class="suggest-info hidden"></div>
             </div>
 
             <div class="form-group">
@@ -239,6 +261,139 @@
 
           <div id="vocab-grid" class="vocab-grid"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 1.2: LỘ TRÌNH HSK 3.0 + SRS + STREAK
+         ========================================== -->
+    <section id="tab-roadmap" class="tab-panel">
+      <!-- Tổng quan tiến độ HSK 3.0 & Mục tiêu ngày -->
+      <div class="roadmap-dashboard">
+        <div class="card roadmap-progress-card">
+          <div class="roadmap-card-top">
+            <div>
+              <span class="hsk-pill">Chuẩn mới HSK 3.0 — Cấp 1</span>
+              <h2>🗺️ Lộ trình tự học HSK 3.0</h2>
+            </div>
+            <strong id="hsk-progress-pct" class="big-pct">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="hsk-progress-fill" class="progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="roadmap-progress-meta">
+            <span id="hsk-progress-text">0 / 0 từ đã học</span>
+            <span id="hsk-lessons-done">0 / 12 bài hoàn thành</span>
+          </div>
+        </div>
+
+        <div class="card streak-card">
+          <div class="roadmap-card-top">
+            <div>
+              <span class="streak-fire">🔥 Chuỗi <strong id="streak-days">0</strong> ngày liên tiếp</span>
+              <p class="subtitle">Hôm nay bạn đã học/ôn: <strong id="today-count">0</strong> từ</p>
+            </div>
+            <select id="today-goal-select" aria-label="Mục tiêu mỗi ngày" title="Mục tiêu mỗi ngày">
+              <option value="5">Mục tiêu: 5 từ/ngày</option>
+              <option value="10" selected>Mục tiêu: 10 từ/ngày</option>
+              <option value="15">Mục tiêu: 15 từ/ngày</option>
+              <option value="20">Mục tiêu: 20 từ/ngày</option>
+            </select>
+          </div>
+          <div class="progress-track">
+            <div id="today-progress-fill" class="progress-fill fill-warm" style="width: 0%;"></div>
+          </div>
+          <p id="today-goal-msg" class="subtitle" style="margin-top: 6px;">Hãy học hoặc ôn tập để thắp sáng chuỗi ngày hôm nay!</p>
+        </div>
+      </div>
+
+      <!-- Hộp Ôn tập ngắt quãng (SRS) -->
+      <div class="card srs-banner">
+        <div class="srs-banner-left">
+          <h3>⏰ Ôn tập thông minh hôm nay (SRS: 1 → 3 → 7 → 14 ngày)</h3>
+          <p id="srs-summary-text" class="subtitle">Đang kiểm tra các từ đến hạn ôn tập...</p>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" id="btn-srs-start" class="btn btn-primary">🚀 Ôn tập ngay (<span id="srs-due-count">0</span>)</button>
+        </div>
+      </div>
+
+      <!-- Khung phiên ôn tập SRS trực tiếp -->
+      <div id="srs-review-box" class="card srs-review-box hidden">
+        <div class="srs-review-head">
+          <span class="badge-counter">⏰ Ôn tập SRS: <strong id="srs-queue-left">0</strong> từ còn lại</span>
+          <button type="button" id="btn-srs-close" class="btn btn-ghost btn-sm">✕ Đóng</button>
+        </div>
+
+        <div class="srs-card-body">
+          <div id="srs-level-badge" class="topic-badge">Bậc nhớ 1</div>
+          <div id="srs-hanzi" class="typing-hanzi">你好</div>
+          <div class="typing-hint-row">
+            <button type="button" id="btn-srs-speak" class="btn btn-soft btn-sm">🔊 Nghe phát âm</button>
+            <button type="button" id="btn-srs-speak-slow" class="btn btn-soft btn-sm">🐢 Nghe chậm</button>
+          </div>
+
+          <button type="button" id="btn-srs-reveal" class="btn btn-primary" style="margin-top: 16px;">👀 Hiện đáp án & câu ví dụ</button>
+
+          <div id="srs-answer-area" class="srs-answer-area hidden">
+            <div id="srs-pinyin" class="fc-pinyin"></div>
+            <div id="srs-meaning" class="fc-meaning"></div>
+            <div id="srs-smart-example" class="smart-example-box"></div>
+
+            <p class="subtitle" style="margin: 14px 0 8px;">Mức độ nhớ của bạn với từ này:</p>
+            <div class="srs-grade-row">
+              <button type="button" class="btn btn-warn" data-srs-grade="again">😓 Quên (Ôn lại ngay)</button>
+              <button type="button" class="btn btn-info" data-srs-grade="hard">🤔 Nhớ mờ (+1 ngày)</button>
+              <button type="button" class="btn btn-success" data-srs-grade="good">😎 Nhớ rõ (<span id="srs-next-days">+3 ngày</span>)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Danh sách 12 bài học HSK 3.0 -->
+      <div id="hsk-lesson-grid" class="lesson-grid"></div>
+
+      <!-- Giao diện chi tiết 1 bài học HSK 3.0 -->
+      <div id="hsk-lesson-detail" class="lesson-detail hidden">
+        <div class="card lesson-detail-header">
+          <div class="lesson-detail-top">
+            <button type="button" id="btn-lesson-back" class="btn btn-outline btn-sm">← Quay lại 12 bài HSK 3.0</button>
+            <span id="detail-lesson-progress" class="badge-counter">0 / 0 từ đã học</span>
+          </div>
+
+          <h2 id="detail-lesson-title">Bài 1</h2>
+          <p id="detail-lesson-desc" class="subtitle"></p>
+
+          <!-- Quy trình 4 bước cho riêng bài học này -->
+          <div class="lesson-steps-bar">
+            <button type="button" id="btn-lesson-import-all" class="btn btn-primary">1️⃣ ➕ Nạp cả bài vào kho</button>
+            <button type="button" class="btn btn-soft" data-lesson-launch="flashcard">2️⃣ 🃏 Flashcard bài này</button>
+            <button type="button" class="btn btn-soft" data-lesson-launch="matching">3️⃣ 🧩 Ghép thẻ bài này</button>
+            <button type="button" class="btn btn-soft" data-lesson-launch="quiz">3️⃣ 🎧 Nghe bài này</button>
+            <button type="button" class="btn btn-soft" data-lesson-launch="typing">4️⃣ ✍️ Viết Pinyin/Nghĩa bài này</button>
+          </div>
+        </div>
+
+        <!-- Ngữ pháp & Hội thoại mẫu của bài -->
+        <div class="lesson-extras-grid">
+          <div class="card">
+            <h3>📌 Ngữ pháp trọng tâm</h3>
+            <div id="detail-grammar-list" class="grammar-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>💬 Hội thoại mẫu</h3>
+              <button type="button" id="btn-play-dialogue" class="btn btn-soft btn-sm">🔊 Nghe cả đoạn</button>
+            </div>
+            <div id="detail-dialogue-list" class="dialogue-list"></div>
+          </div>
+        </div>
+
+        <!-- Danh sách từ vựng của bài (có câu ví dụ kết hợp từ đã học) -->
+        <div class="lesson-words-head">
+          <h3>📖 Từ vựng trong bài (tự động gợi ý câu kết hợp với các từ bạn đã học)</h3>
+        </div>
+        <div id="detail-words-grid" class="vocab-grid"></div>
       </div>
     </section>
 
@@ -578,6 +733,7 @@
   <!-- Toast thông báo nhỏ -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="hsk3_roadmap.js"></script>
   <script src="dictionary.js"></script>
   <script src="script.js"></script>
 </body>

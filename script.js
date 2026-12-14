@@ -5,6 +5,9 @@
 const STORAGE_KEY = "hanyunote_words_v1";
 const VOICE_PREF_KEY = "hanyunote_voice_uri_v1";
 const SPEED_PREF_KEY = "hanyunote_voice_speed_v1";
+const ACTIVITY_KEY = "hanyunote_activity_v1";
+const SRS_INTERVAL_DAYS = [1, 3, 7, 14, 30];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Bộ từ mẫu ban đầu để người mới có thể thử ngay Flashcard, Viết đáp án, Matching & Nghe
 const STARTER_WORDS = [
@@ -104,10 +107,20 @@ const STATUS_LABELS = {
   mastered: "✅ Đã thuộc",
 };
 
-// ---------- Trạng thái ứng dụng (App State) ----------
+// Trạng thái ứng dụng (App State)
 let words = loadWords();
+let activityData = loadActivity();
 let activeTab = "vocab";
 let speechVoice = null;
+
+// Trạng thái Lộ trình HSK 3.0, Scope bài học & SRS
+let selectedLessonId = null;
+let activeLessonScopeId = null;
+let srsQueue = [];
+let srsCurrentWord = null;
+let formSuggestIndex = 0;
+let formSuggestLastHanzi = "";
+let dialogueStopFlag = false;
 
 // Trạng thái Flashcard
 let fcDeck = [];
@@ -160,12 +173,139 @@ function loadWords() {
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...STARTER_WORDS];
-    return parsed.map((item) => ({
-      ...item,
-      status: normalizeStatus(item),
-    }));
+    return parsed.map((item) => {
+      const status = normalizeStatus(item);
+      return {
+        ...item,
+        status,
+        srsLevel: typeof item.srsLevel === "number" ? item.srsLevel : status === "mastered" ? 3 : status === "learned" ? 1 : 0,
+        nextReviewAt:
+          typeof item.nextReviewAt === "number"
+            ? item.nextReviewAt
+            : status === "learned"
+            ? Date.now() - 1000
+            : status === "mastered"
+            ? Date.now() + 7 * DAY_MS
+            : null,
+      };
+    });
   } catch {
     return [...STARTER_WORDS];
+  }
+}
+
+function getTodayKey(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * DAY_MS);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function loadActivity() {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_KEY);
+    if (!raw) return { goal: 10, history: {} };
+    const parsed = JSON.parse(raw);
+    return {
+      goal: Number(parsed.goal) || 10,
+      history: parsed.history && typeof parsed.history === "object" ? parsed.history : {},
+    };
+  } catch {
+    return { goal: 10, history: {} };
+  }
+}
+
+function saveActivity() {
+  localStorage.setItem(ACTIVITY_KEY, JSON.stringify(activityData));
+  updateStreakUI();
+}
+
+function recordStudyActivity(amount = 1) {
+  const today = getTodayKey(0);
+  activityData.history[today] = (activityData.history[today] || 0) + amount;
+  saveActivity();
+}
+
+function calculateStreak() {
+  const today = getTodayKey(0);
+  const yesterday = getTodayKey(-1);
+  let startOffset = 0;
+
+  if ((activityData.history[today] || 0) > 0) {
+    startOffset = 0;
+  } else if ((activityData.history[yesterday] || 0) > 0) {
+    startOffset = -1;
+  } else {
+    return 0;
+  }
+
+  let streak = 0;
+  for (let i = startOffset; i > -3650; i--) {
+    const key = getTodayKey(i);
+    if ((activityData.history[key] || 0) > 0) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function updateStreakUI() {
+  const streak = calculateStreak();
+  const todayCount = activityData.history[getTodayKey(0)] || 0;
+  const goal = activityData.goal || 10;
+  const pct = Math.min(100, Math.round((todayCount / goal) * 100));
+
+  const headerStreak = document.getElementById("stat-streak");
+  if (headerStreak) headerStreak.textContent = String(streak);
+
+  const streakDays = document.getElementById("streak-days");
+  if (streakDays) streakDays.textContent = String(streak);
+
+  const todayCountEl = document.getElementById("today-count");
+  if (todayCountEl) todayCountEl.textContent = String(todayCount);
+
+  const goalSelect = document.getElementById("today-goal-select");
+  if (goalSelect) goalSelect.value = String(goal);
+
+  const bar = document.getElementById("today-progress-fill");
+  if (bar) {
+    bar.style.width = `${pct}%`;
+    bar.classList.toggle("fill-done", todayCount >= goal);
+  }
+
+  const msg = document.getElementById("today-goal-msg");
+  if (msg) {
+    if (todayCount >= goal) {
+      msg.textContent = `🎉 Tuyệt vời! Bạn đã đạt mục tiêu ${goal} từ hôm nay!`;
+    } else if (todayCount > 0) {
+      msg.textContent = `Cố lên! Còn ${goal - todayCount} từ nữa là hoàn thành mục tiêu hôm nay.`;
+    } else {
+      msg.textContent = "Hãy học hoặc ôn tập để thắp sáng chuỗi ngày hôm nay!";
+    }
+  }
+}
+
+function setWordStatusWithSrs(word, newStatus, countActivity = true) {
+  const prev = word.status;
+  word.status = newStatus;
+  if (newStatus === "unlearned") {
+    word.srsLevel = 0;
+    word.nextReviewAt = null;
+  } else if (newStatus === "learned") {
+    if (!word.srsLevel || word.srsLevel < 1) word.srsLevel = 1;
+    if (!word.nextReviewAt || prev === "unlearned") {
+      word.nextReviewAt = Date.now() + SRS_INTERVAL_DAYS[0] * DAY_MS;
+    }
+  } else if (newStatus === "mastered") {
+    if (!word.srsLevel || word.srsLevel < 3) word.srsLevel = 3;
+    word.nextReviewAt = Date.now() + SRS_INTERVAL_DAYS[Math.min(word.srsLevel - 1, 4)] * DAY_MS;
+  }
+  saveWords();
+  if (countActivity && (newStatus === "learned" || newStatus === "mastered")) {
+    recordStudyActivity(1);
   }
 }
 
@@ -173,6 +313,9 @@ function saveWords() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(words));
   updateStats();
   populateTopicFilter();
+  if (activeTab === "roadmap") {
+    renderRoadmapView();
+  }
 }
 
 function generateId() {
@@ -399,7 +542,10 @@ function switchTab(tabName) {
   });
 
   // Khởi tạo / cập nhật bài tập mỗi khi chuyển sang tab tương ứng
+  dialogueStopFlag = true;
+  updateLessonScopeBanner();
   if (tabName === "vocab") renderVocabList();
+  if (tabName === "roadmap") renderRoadmapView();
   if (tabName === "search") {
     renderDictionarySearch();
     setTimeout(() => document.getElementById("dict-search-input")?.focus(), 50);
@@ -408,6 +554,239 @@ function switchTab(tabName) {
   if (tabName === "typing") nextTypingQuestion(true);
   if (tabName === "matching") startMatchingGame();
   if (tabName === "quiz") nextQuizQuestion();
+}
+
+// ---------- ENGINE CÂU VÍ DỤ KẾT HỢP TỪ ĐÃ HỌC (i+1) ----------
+function getHsk3Roadmap() {
+  return typeof HSK3_ROADMAP !== "undefined" && Array.isArray(HSK3_ROADMAP) ? HSK3_ROADMAP : [];
+}
+
+function getLearnedWordsList() {
+  return words
+    .filter((w) => w.status === "learned" || w.status === "mastered")
+    .filter((w) => w.hanzi && w.hanzi.trim())
+    .sort((a, b) => b.hanzi.length - a.hanzi.length);
+}
+
+function collectSentencePool() {
+  const seen = new Set();
+  const pool = [];
+  const pushItem = (zh, vi) => {
+    const cleanZh = String(zh || "").trim();
+    if (!cleanZh || seen.has(cleanZh)) return;
+    seen.add(cleanZh);
+    pool.push({ zh: cleanZh, vi: String(vi || "").trim() });
+  };
+
+  if (typeof HSK3_EXTRA_SENTENCES !== "undefined" && Array.isArray(HSK3_EXTRA_SENTENCES)) {
+    HSK3_EXTRA_SENTENCES.forEach((s) => pushItem(s.zh, s.vi));
+  }
+
+  getHsk3Roadmap().forEach((lesson) => {
+    lesson.words.forEach((w) => pushItem(w.exampleZh, w.exampleVi));
+    lesson.grammar.forEach((g) => pushItem(g.exampleZh, g.exampleVi));
+    lesson.dialogue.forEach((d) => pushItem(d.zh, d.vi));
+  });
+
+  if (typeof BUILTIN_DICTIONARY !== "undefined" && Array.isArray(BUILTIN_DICTIONARY)) {
+    BUILTIN_DICTIONARY.forEach((d) => pushItem(d.exampleZh, d.exampleVi));
+  }
+
+  words.forEach((w) => pushItem(w.exampleZh, w.exampleVi));
+  return pool;
+}
+
+function findMatchedLearnedWords(sentenceZh, targetHanzi, learnedList) {
+  const matched = [];
+  const seen = new Set();
+  // Ẩn tạm targetHanzi để không đếm nhầm chính từ đang học là "từ đã học"
+  const masked = sentenceZh.split(targetHanzi).join(" ");
+
+  learnedList.forEach((lw) => {
+    if (lw.hanzi === targetHanzi || seen.has(lw.hanzi)) return;
+    if (masked.includes(lw.hanzi)) {
+      seen.add(lw.hanzi);
+      matched.push(lw);
+    }
+  });
+  return matched;
+}
+
+function buildDynamicTemplateSentences(targetHanzi, targetMeaning, learnedList) {
+  const meaningHint = targetMeaning ? ` (${targetMeaning})` : "";
+  const learnedSet = new Set(learnedList.map((w) => w.hanzi));
+
+  const templates = [
+    {
+      zh: `今天我学习了「${targetHanzi}」这个词。`,
+      vi: `Hôm nay tôi đã học từ "${targetHanzi}"${meaningHint}.`,
+      anchors: ["今天", "我", "学习"],
+    },
+    {
+      zh: `请问，「${targetHanzi}」是什么意思？`,
+      vi: `Xin hỏi, "${targetHanzi}"${meaningHint} có nghĩa là gì?`,
+      anchors: ["请问", "什么", "意思"],
+    },
+    {
+      zh: `我和朋友一起记住了「${targetHanzi}」。`,
+      vi: `Tôi và bạn cùng nhau ghi nhớ từ "${targetHanzi}"${meaningHint}.`,
+      anchors: ["我", "和", "朋友", "一起", "记住"],
+    },
+    {
+      zh: `每天学习中文，我觉得「${targetHanzi}」很有用！`,
+      vi: `Mỗi ngày học tiếng Trung, tôi thấy từ "${targetHanzi}"${meaningHint} rất hữu ích!`,
+      anchors: ["每天", "学习", "中文", "我", "觉得"],
+    },
+    {
+      zh: `老师，谢谢你教我「${targetHanzi}」！`,
+      vi: `Thầy/cô ơi, cảm ơn thầy/cô đã dạy em từ "${targetHanzi}"${meaningHint}!`,
+      anchors: ["老师", "谢谢", "你", "我"],
+    },
+  ];
+
+  return templates
+    .map((t) => {
+      const matched = findMatchedLearnedWords(t.zh, targetHanzi, learnedList);
+      const anchorHits = t.anchors.filter((a) => learnedSet.has(a)).length;
+      return { zh: t.zh, vi: t.vi, matched, score: matched.length * 3 + anchorHits };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+function getSmartExamplesForWord(targetHanzi, targetMeaning = "", fallbackZh = "", fallbackVi = "") {
+  const cleanTarget = String(targetHanzi || "").trim();
+  if (!cleanTarget) return [];
+
+  const learnedList = getLearnedWordsList();
+  const pool = collectSentencePool();
+
+  const scored = [];
+  pool.forEach((s) => {
+    if (!s.zh.includes(cleanTarget)) return;
+    const matched = findMatchedLearnedWords(s.zh, cleanTarget, learnedList);
+    // Ưu tiên câu chứa nhiều từ đã học nhất, độ dài vừa phải
+    const lengthPenalty = s.zh.length > 34 ? -1 : 0;
+    scored.push({
+      zh: s.zh,
+      vi: s.vi,
+      matched,
+      score: matched.length * 10 + lengthPenalty,
+    });
+  });
+
+  if (fallbackZh && !scored.some((s) => s.zh === fallbackZh)) {
+    const matched = findMatchedLearnedWords(fallbackZh, cleanTarget, learnedList);
+    scored.push({ zh: fallbackZh, vi: fallbackVi, matched, score: matched.length * 10 - 1 });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  // Nếu chưa có câu nào kết hợp được từ đã học (hoặc từ hoàn toàn mới người dùng tự nhập), bổ sung câu mẫu động
+  if (scored.length === 0 || (scored[0].matched.length === 0 && learnedList.length > 0)) {
+    const dynamic = buildDynamicTemplateSentences(cleanTarget, targetMeaning, learnedList);
+    dynamic.forEach((d) => {
+      if (!scored.some((s) => s.zh === d.zh)) {
+        scored.push(d);
+      }
+    });
+    scored.sort((a, b) => b.score - a.score);
+  }
+
+  return scored;
+}
+
+function highlightChineseSentence(sentenceZh, targetHanzi, learnedList) {
+  const tokens = [];
+  if (targetHanzi) {
+    tokens.push({ text: targetHanzi, type: "target" });
+  }
+  learnedList.forEach((lw) => {
+    if (lw.hanzi && lw.hanzi !== targetHanzi) {
+      tokens.push({
+        text: lw.hanzi,
+        type: "learned",
+        tip: `Đã học: ${lw.pinyin ? lw.pinyin + " — " : ""}${lw.meaning}`,
+      });
+    }
+  });
+  tokens.sort((a, b) => b.text.length - a.text.length);
+
+  let html = "";
+  let i = 0;
+  while (i < sentenceZh.length) {
+    let matchedToken = null;
+    for (const tk of tokens) {
+      if (sentenceZh.startsWith(tk.text, i)) {
+        matchedToken = tk;
+        break;
+      }
+    }
+    if (matchedToken) {
+      if (matchedToken.type === "target") {
+        html += `<span class="hl-target">${escapeHtml(matchedToken.text)}</span>`;
+      } else {
+        html += `<span class="hl-learned" title="${escapeHtml(matchedToken.tip)}">${escapeHtml(matchedToken.text)}</span>`;
+      }
+      i += matchedToken.text.length;
+    } else {
+      html += escapeHtml(sentenceZh[i]);
+      i++;
+    }
+  }
+  return html;
+}
+
+function renderSmartExampleHtml(targetHanzi, targetMeaning, fallbackZh, fallbackVi, actionAttr = "data-smart-speak") {
+  const learnedList = getLearnedWordsList();
+  const candidates = getSmartExamplesForWord(targetHanzi, targetMeaning, fallbackZh, fallbackVi);
+  if (candidates.length === 0) return "";
+
+  const best = candidates[0];
+  const highlighted = highlightChineseSentence(best.zh, targetHanzi, learnedList);
+  const usedTags =
+    best.matched.length > 0
+      ? `✨ Kết hợp ${best.matched.length} từ bạn đã học: <strong>${best.matched
+          .slice(0, 5)
+          .map((m) => escapeHtml(m.hanzi))
+          .join(", ")}</strong>`
+      : "💬 Câu ví dụ mẫu (hãy đánh dấu Đã học thêm nhiều từ để câu tự động kết hợp!)";
+
+  return `
+    <div class="smart-example-box">
+      <div class="smart-example-tag">
+        <span>${usedTags}</span>
+        <button type="button" class="mini-btn audio" ${actionAttr}="${escapeHtml(best.zh)}" title="Nghe câu ví dụ">🗣️ Nghe câu</button>
+      </div>
+      <div class="word-example-zh">${highlighted}</div>
+      ${best.vi ? `<div class="word-example-vi">${escapeHtml(best.vi)}</div>` : ""}
+    </div>
+  `;
+}
+
+// ---------- SCOPE BÀI HỌC HSK 3.0 ----------
+function getActiveLessonScope() {
+  if (!activeLessonScopeId) return null;
+  return getHsk3Roadmap().find((l) => l.id === activeLessonScopeId) || null;
+}
+
+function getScopedWords() {
+  const lesson = getActiveLessonScope();
+  if (!lesson) return words;
+  const lessonHanziSet = new Set(lesson.words.map((w) => w.hanzi.trim()));
+  return words.filter((w) => lessonHanziSet.has(w.hanzi.trim()));
+}
+
+function updateLessonScopeBanner() {
+  const banner = document.getElementById("lesson-scope-banner");
+  const lesson = getActiveLessonScope();
+  const isExerciseTab = ["flashcard", "typing", "matching", "quiz"].includes(activeTab);
+
+  if (lesson && isExerciseTab) {
+    banner.classList.remove("hidden");
+    document.getElementById("lesson-scope-name").textContent = lesson.title;
+  } else {
+    banner.classList.add("hidden");
+  }
 }
 
 // ---------- TÌM KIẾM THÔNG MINH (KHÔNG CẦN DẤU PINYIN / TIẾNG VIỆT) ----------
@@ -488,9 +867,35 @@ function renderVocabList() {
     return;
   }
 
+  const learnedList = getLearnedWordsList();
+
   grid.innerHTML = filtered
-    .map(
-      (w) => `
+    .map((w) => {
+      const smartExHtml = renderSmartExampleHtml(w.hanzi, w.meaning, w.exampleZh, w.exampleVi, "data-vocab-smart-speak");
+      const customExampleBlock = w.exampleZh
+        ? `
+        <div class="word-example">
+          <div class="word-example-row">
+            <span class="word-example-zh">${highlightChineseSentence(w.exampleZh, w.hanzi, learnedList)}</span>
+            <button type="button" class="mini-btn audio" data-action="speak-example" title="Nghe câu ví dụ">🗣️</button>
+          </div>
+          ${w.exampleVi ? `<div class="word-example-vi">${escapeHtml(w.exampleVi)}</div>` : ""}
+        </div>
+      `
+        : smartExHtml;
+
+      // Nếu từ đang Chưa học và có câu gợi ý kết hợp từ đã học KHÁC với câu gốc -> hiển thị thêm hộp gợi ý
+      const bestSmart = getSmartExamplesForWord(w.hanzi, w.meaning, w.exampleZh, w.exampleVi)[0];
+      const extraSmartBlock =
+        w.exampleZh &&
+        w.status === "unlearned" &&
+        bestSmart &&
+        bestSmart.matched.length > 0 &&
+        bestSmart.zh !== w.exampleZh
+          ? smartExHtml
+          : "";
+
+      return `
     <article class="word-card status-${escapeHtml(w.status)}" data-id="${escapeHtml(w.id)}">
       <div class="word-card-top">
         <div>
@@ -502,19 +907,8 @@ function renderVocabList() {
 
       <div class="word-meaning">${escapeHtml(w.meaning)}</div>
 
-      ${
-        w.exampleZh
-          ? `
-        <div class="word-example">
-          <div class="word-example-row">
-            <span class="word-example-zh">${escapeHtml(w.exampleZh)}</span>
-            <button type="button" class="mini-btn audio" data-action="speak-example" title="Nghe câu ví dụ">🗣️</button>
-          </div>
-          ${w.exampleVi ? `<div class="word-example-vi">${escapeHtml(w.exampleVi)}</div>` : ""}
-        </div>
-      `
-          : ""
-      }
+      ${customExampleBlock}
+      ${extraSmartBlock}
 
       <div class="status-switch-row" aria-label="Đánh dấu trạng thái học">
         <button type="button" class="mini-btn ${w.status === "unlearned" ? "unlearned-on" : ""}" data-action="set-status" data-status="unlearned">
@@ -539,8 +933,8 @@ function renderVocabList() {
         </div>
       </div>
     </article>
-  `
-    )
+  `;
+    })
     .join("");
 }
 
@@ -550,6 +944,9 @@ function resetWordForm() {
   document.getElementById("form-title").textContent = "➕ Thêm từ mới";
   document.getElementById("btn-save-word").textContent = "Lưu vào sổ từ vựng";
   document.getElementById("btn-cancel-edit").classList.add("hidden");
+  document.getElementById("form-suggest-info")?.classList.add("hidden");
+  formSuggestIndex = 0;
+  formSuggestLastHanzi = "";
 }
 
 function startEditWord(id) {
@@ -603,8 +1000,16 @@ function handleFormSubmit(e) {
       exampleZh,
       exampleVi,
       status,
+      srsLevel: status === "mastered" ? 3 : status === "learned" ? 1 : 0,
+      nextReviewAt:
+        status === "learned"
+          ? Date.now() + DAY_MS
+          : status === "mastered"
+          ? Date.now() + 7 * DAY_MS
+          : null,
       createdAt: Date.now(),
     });
+    if (status === "learned" || status === "mastered") recordStudyActivity(1);
     showToast(`Đã lưu từ "${hanzi}" vào sổ!`);
   }
 
@@ -664,11 +1069,387 @@ function importJson(file) {
   reader.readAsText(file);
 }
 
+// ---------- 3.2. TAB LỘ TRÌNH HSK 3.0 & ÔN TẬP NGẮT QUÃNG (SRS) ----------
+function ensureLessonWordsInVocab(lesson, silent = false) {
+  if (!lesson) return 0;
+  const existingSet = new Set(words.map((w) => w.hanzi.trim()));
+  let added = 0;
+
+  lesson.words.forEach((lw) => {
+    if (existingSet.has(lw.hanzi.trim())) return;
+    words.unshift({
+      id: generateId(),
+      hanzi: lw.hanzi,
+      pinyin: lw.pinyin,
+      meaning: lw.meaning,
+      topic: `HSK 3.0 - Bài ${lesson.order}`,
+      exampleZh: lw.exampleZh || "",
+      exampleVi: lw.exampleVi || "",
+      status: "unlearned",
+      srsLevel: 0,
+      nextReviewAt: null,
+      createdAt: Date.now(),
+    });
+    existingSet.add(lw.hanzi.trim());
+    added++;
+  });
+
+  if (added > 0) {
+    saveWords();
+    if (!silent) showToast(`Đã nạp ${added} từ mới của ${lesson.title} vào kho!`);
+  } else if (!silent) {
+    showToast("Toàn bộ từ của bài này đã có sẵn trong kho của bạn!");
+  }
+  return added;
+}
+
+function getDueSrsWords() {
+  const now = Date.now();
+  return words.filter(
+    (w) =>
+      (w.status === "learned" || w.status === "mastered") &&
+      typeof w.nextReviewAt === "number" &&
+      w.nextReviewAt <= now
+  );
+}
+
+function renderSrsBanner() {
+  const due = getDueSrsWords();
+  const learnedAll = words.filter((w) => w.status === "learned" || w.status === "mastered");
+  const dueCountEl = document.getElementById("srs-due-count");
+  const summaryEl = document.getElementById("srs-summary-text");
+  const startBtn = document.getElementById("btn-srs-start");
+
+  if (!dueCountEl || !summaryEl || !startBtn) return;
+
+  if (due.length > 0) {
+    dueCountEl.textContent = String(due.length);
+    summaryEl.textContent = `Bạn có ${due.length} từ đến hạn ôn tập hôm nay để tránh quên!`;
+    startBtn.innerHTML = `🚀 Ôn tập ngay (<span id="srs-due-count">${due.length}</span>)`;
+    startBtn.disabled = false;
+  } else if (learnedAll.length > 0) {
+    dueCountEl.textContent = "0";
+    summaryEl.textContent = `Tuyệt vời! Hôm nay không còn từ quá hạn. Bạn vẫn có thể ôn tập sớm ${learnedAll.length} từ đã học.`;
+    startBtn.innerHTML = `🔄 Ôn tập sớm (<span id="srs-due-count">${learnedAll.length}</span>)`;
+    startBtn.disabled = false;
+  } else {
+    dueCountEl.textContent = "0";
+    summaryEl.textContent = "Hãy đánh dấu '📘 Đã học' cho ít nhất 1 từ để hệ thống tự lên lịch nhắc ôn tập (1 → 3 → 7 → 14 ngày).";
+    startBtn.innerHTML = `🚀 Ôn tập ngay (<span id="srs-due-count">0</span>)`;
+    startBtn.disabled = true;
+  }
+}
+
+function startSrsSession() {
+  let pool = getDueSrsWords();
+  if (pool.length === 0) {
+    pool = words.filter((w) => w.status === "learned" || w.status === "mastered");
+  }
+  if (pool.length === 0) {
+    showToast("Chưa có từ nào đã học để ôn tập SRS.");
+    return;
+  }
+
+  srsQueue = shuffleArray(pool);
+  document.getElementById("srs-review-box").classList.remove("hidden");
+  showNextSrsCard();
+}
+
+function showNextSrsCard() {
+  const box = document.getElementById("srs-review-box");
+  if (srsQueue.length === 0) {
+    srsCurrentWord = null;
+    box.classList.add("hidden");
+    showToast("🎉 Bạn đã hoàn thành phiên ôn tập SRS hôm nay!");
+    renderRoadmapView();
+    return;
+  }
+
+  srsCurrentWord = srsQueue[0];
+  document.getElementById("srs-queue-left").textContent = String(srsQueue.length);
+
+  const lvl = srsCurrentWord.srsLevel || 1;
+  document.getElementById("srs-level-badge").textContent = `Bậc nhớ SRS ${lvl} / 5`;
+  document.getElementById("srs-hanzi").textContent = srsCurrentWord.hanzi;
+  document.getElementById("srs-pinyin").textContent = srsCurrentWord.pinyin || "";
+  document.getElementById("srs-meaning").textContent = srsCurrentWord.meaning;
+
+  const nextDays = SRS_INTERVAL_DAYS[Math.min(lvl, SRS_INTERVAL_DAYS.length - 1)];
+  document.getElementById("srs-next-days").textContent = `+${nextDays} ngày`;
+
+  document.getElementById("srs-smart-example").innerHTML = renderSmartExampleHtml(
+    srsCurrentWord.hanzi,
+    srsCurrentWord.meaning,
+    srsCurrentWord.exampleZh,
+    srsCurrentWord.exampleVi,
+    "data-srs-speak-ex"
+  );
+
+  document.getElementById("btn-srs-reveal").classList.remove("hidden");
+  document.getElementById("srs-answer-area").classList.add("hidden");
+}
+
+function gradeSrsCard(grade) {
+  if (!srsCurrentWord) return;
+  const target = words.find((w) => w.id === srsCurrentWord.id);
+  srsQueue.shift();
+
+  if (target) {
+    if (grade === "again") {
+      target.srsLevel = 0;
+      target.status = "learned";
+      target.nextReviewAt = Date.now();
+      srsQueue.push(target);
+      showToast(`"${target.hanzi}" sẽ xuất hiện lại cuối phiên ôn này!`);
+    } else if (grade === "hard") {
+      target.srsLevel = 1;
+      target.status = "learned";
+      target.nextReviewAt = Date.now() + SRS_INTERVAL_DAYS[0] * DAY_MS;
+      recordStudyActivity(1);
+      showToast(`Hẹn ôn lại "${target.hanzi}" sau 1 ngày.`);
+    } else {
+      const nextLvl = Math.min((target.srsLevel || 1) + 1, 5);
+      const days = SRS_INTERVAL_DAYS[Math.min(nextLvl - 1, SRS_INTERVAL_DAYS.length - 1)];
+      target.srsLevel = nextLvl;
+      target.nextReviewAt = Date.now() + days * DAY_MS;
+      if (nextLvl >= 3) target.status = "mastered";
+      recordStudyActivity(1);
+      showToast(`Tuyệt! "${target.hanzi}" lên bậc ${nextLvl} (+${days} ngày) ✅`);
+    }
+    saveWords();
+  }
+
+  showNextSrsCard();
+}
+
+function renderRoadmapView() {
+  updateStreakUI();
+  renderSrsBanner();
+
+  const roadmap = getHsk3Roadmap();
+  const vocabMap = new Map(words.map((w) => [w.hanzi.trim(), w]));
+
+  let totalRoadmapWords = 0;
+  let totalLearnedWords = 0;
+  let completedLessons = 0;
+
+  roadmap.forEach((lesson) => {
+    totalRoadmapWords += lesson.words.length;
+    let lessonDoneCount = 0;
+    lesson.words.forEach((lw) => {
+      const saved = vocabMap.get(lw.hanzi.trim());
+      if (saved && (saved.status === "learned" || saved.status === "mastered")) {
+        lessonDoneCount++;
+      }
+    });
+    totalLearnedWords += lessonDoneCount;
+    if (lessonDoneCount === lesson.words.length && lesson.words.length > 0) {
+      completedLessons++;
+    }
+  });
+
+  const overallPct = totalRoadmapWords > 0 ? Math.round((totalLearnedWords / totalRoadmapWords) * 100) : 0;
+  document.getElementById("hsk-progress-pct").textContent = `${overallPct}%`;
+  document.getElementById("hsk-progress-fill").style.width = `${overallPct}%`;
+  document.getElementById("hsk-progress-text").textContent = `${totalLearnedWords} / ${totalRoadmapWords} từ đã học`;
+  document.getElementById("hsk-lessons-done").textContent = `${completedLessons} / ${roadmap.length} bài hoàn thành`;
+
+  const gridEl = document.getElementById("hsk-lesson-grid");
+  const detailEl = document.getElementById("hsk-lesson-detail");
+
+  if (selectedLessonId) {
+    gridEl.classList.add("hidden");
+    detailEl.classList.remove("hidden");
+    renderLessonDetail(selectedLessonId);
+    return;
+  }
+
+  gridEl.classList.remove("hidden");
+  detailEl.classList.add("hidden");
+
+  gridEl.innerHTML = roadmap
+    .map((lesson) => {
+      let done = 0;
+      lesson.words.forEach((lw) => {
+        const saved = vocabMap.get(lw.hanzi.trim());
+        if (saved && (saved.status === "learned" || saved.status === "mastered")) done++;
+      });
+      const pct = Math.round((done / lesson.words.length) * 100);
+      const isDone = done === lesson.words.length;
+      const preview = lesson.words
+        .slice(0, 7)
+        .map((w) => w.hanzi)
+        .join(" · ");
+
+      return `
+        <button type="button" class="lesson-card ${isDone ? "is-done" : ""}" data-open-lesson="${escapeHtml(lesson.id)}">
+          <div class="lesson-card-top">
+            <span class="hsk-pill">${escapeHtml(lesson.level)}</span>
+            <span class="status-badge ${isDone ? "status-mastered" : done > 0 ? "status-learned" : "status-unlearned"}">
+              ${isDone ? "✅ Hoàn thành" : done > 0 ? `${done}/${lesson.words.length} từ` : `${lesson.words.length} từ`}
+            </span>
+          </div>
+          <h3>${escapeHtml(lesson.title)}</h3>
+          <p>${escapeHtml(lesson.desc)}</p>
+          <div class="lesson-preview-hanzi">${escapeHtml(preview)}...</div>
+          <div class="progress-track">
+            <div class="progress-fill ${isDone ? "fill-done" : ""}" style="width: ${pct}%;"></div>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function renderLessonDetail(lessonId) {
+  const lesson = getHsk3Roadmap().find((l) => l.id === lessonId);
+  if (!lesson) {
+    selectedLessonId = null;
+    renderRoadmapView();
+    return;
+  }
+
+  const vocabMap = new Map(words.map((w) => [w.hanzi.trim(), w]));
+  let doneCount = 0;
+  lesson.words.forEach((lw) => {
+    const saved = vocabMap.get(lw.hanzi.trim());
+    if (saved && (saved.status === "learned" || saved.status === "mastered")) doneCount++;
+  });
+
+  document.getElementById("detail-lesson-title").textContent = lesson.title;
+  document.getElementById("detail-lesson-desc").textContent = lesson.desc;
+  document.getElementById("detail-lesson-progress").textContent = `${doneCount} / ${lesson.words.length} từ đã học`;
+
+  // Ngữ pháp
+  document.getElementById("detail-grammar-list").innerHTML = lesson.grammar
+    .map(
+      (g) => `
+      <div class="grammar-item">
+        <div class="grammar-pattern">${escapeHtml(g.pattern)}</div>
+        <div class="grammar-explain">${escapeHtml(g.explain)}</div>
+        <div class="word-example-row">
+          <span class="word-example-zh">${escapeHtml(g.exampleZh)}</span>
+          <button type="button" class="mini-btn audio" data-lesson-speak="${escapeHtml(g.exampleZh)}">🔊</button>
+        </div>
+        <div class="word-example-vi">${escapeHtml(g.exampleVi)}</div>
+      </div>
+    `
+    )
+    .join("");
+
+  // Hội thoại
+  document.getElementById("detail-dialogue-list").innerHTML = lesson.dialogue
+    .map(
+      (d) => `
+      <div class="dialogue-line">
+        <span class="dialogue-speaker">${escapeHtml(d.speaker)}</span>
+        <div class="dialogue-text">
+          <div class="word-example-zh">${escapeHtml(d.zh)}</div>
+          <div class="dialogue-pinyin">${escapeHtml(d.pinyin)}</div>
+          <div class="word-example-vi">${escapeHtml(d.vi)}</div>
+        </div>
+        <button type="button" class="mini-btn audio" data-lesson-speak="${escapeHtml(d.zh)}">🔊</button>
+      </div>
+    `
+    )
+    .join("");
+
+  // Từ vựng trong bài + câu ví dụ kết hợp từ đã học
+  document.getElementById("detail-words-grid").innerHTML = lesson.words
+    .map((lw) => {
+      const saved = vocabMap.get(lw.hanzi.trim());
+      const st = saved ? saved.status : "unlearned";
+      const smartHtml = renderSmartExampleHtml(lw.hanzi, lw.meaning, lw.exampleZh, lw.exampleVi, "data-lesson-speak");
+
+      return `
+        <article class="word-card status-${escapeHtml(st)}" data-lesson-hanzi="${escapeHtml(lw.hanzi)}">
+          <div class="word-card-top">
+            <div>
+              <div class="word-hanzi">${escapeHtml(lw.hanzi)}</div>
+              <div class="word-pinyin">${escapeHtml(lw.pinyin)}</div>
+            </div>
+            <span class="source-badge ${saved ? "source-mine" : "source-dict"}">
+              ${saved ? "Đã lưu trong kho" : "Chưa nạp kho"}
+            </span>
+          </div>
+
+          <div class="word-meaning">${escapeHtml(lw.meaning)}</div>
+
+          ${smartHtml}
+
+          <div class="status-switch-row">
+            <button type="button" class="mini-btn ${st === "unlearned" ? "unlearned-on" : ""}" data-lesson-set-status="unlearned">⬜ Chưa học</button>
+            <button type="button" class="mini-btn ${st === "learned" ? "learned-on" : ""}" data-lesson-set-status="learned">📘 Đã học</button>
+            <button type="button" class="mini-btn ${st === "mastered" ? "mastered-on" : ""}" data-lesson-set-status="mastered">✅ Đã thuộc</button>
+          </div>
+
+          <div class="word-actions">
+            <div class="word-audio-btns">
+              <button type="button" class="mini-btn audio" data-lesson-speak="${escapeHtml(lw.hanzi)}">🔊 Nghe</button>
+              <button type="button" class="mini-btn audio" data-lesson-speak-slow="${escapeHtml(lw.hanzi)}">🐢 Chậm</button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function playLessonDialogue() {
+  const lesson = getHsk3Roadmap().find((l) => l.id === selectedLessonId);
+  if (!lesson || !lesson.dialogue.length) return;
+  if (!("speechSynthesis" in window)) return;
+
+  dialogueStopFlag = false;
+  let idx = 0;
+
+  const playNext = () => {
+    if (dialogueStopFlag || idx >= lesson.dialogue.length) return;
+    const line = lesson.dialogue[idx++];
+    speakChinese(line.zh);
+    const waitMs = Math.max(2000, line.zh.length * 260);
+    setTimeout(playNext, waitMs);
+  };
+  playNext();
+}
+
+function launchLessonExercise(targetTab) {
+  const lesson = getHsk3Roadmap().find((l) => l.id === selectedLessonId);
+  if (!lesson) return;
+  ensureLessonWordsInVocab(lesson, true);
+  activeLessonScopeId = lesson.id;
+  switchTab(targetTab);
+  showToast(`Đang luyện riêng ${lesson.title}!`);
+}
+
 // ---------- 3.5. TAB TÌM KIẾM & TRA TỪ ĐIỂN ----------
+let cachedBuiltinDictionary = null;
+let dictDisplayLimit = 60;
+
 function getBuiltinDictionary() {
-  return typeof BUILTIN_DICTIONARY !== "undefined" && Array.isArray(BUILTIN_DICTIONARY)
-    ? BUILTIN_DICTIONARY
-    : [];
+  if (cachedBuiltinDictionary) return cachedBuiltinDictionary;
+  const seen = new Set();
+  const merged = [];
+
+  // Ưu tiên danh mục từ điển mở rộng (chủ đề rõ ràng), sau đó gộp thêm các từ riêng của HSK 3.0
+  if (typeof BUILTIN_DICTIONARY !== "undefined" && Array.isArray(BUILTIN_DICTIONARY)) {
+    BUILTIN_DICTIONARY.forEach((d) => {
+      if (seen.has(d.hanzi)) return;
+      seen.add(d.hanzi);
+      merged.push(d);
+    });
+  }
+
+  getHsk3Roadmap().forEach((lesson) => {
+    lesson.words.forEach((w) => {
+      if (seen.has(w.hanzi)) return;
+      seen.add(w.hanzi);
+      merged.push({ ...w, topic: `HSK 3.0 - Bài ${lesson.order}` });
+    });
+  });
+
+  cachedBuiltinDictionary = merged;
+  return merged;
 }
 
 function populateDictTopicFilter() {
@@ -742,10 +1523,11 @@ function renderDictionarySearch() {
     return;
   }
 
-  // Giới hạn hiển thị 60 kết quả đầu để trang luôn mượt khi chưa gõ từ khóa
-  const visible = query ? results : results.slice(0, 60);
+  // Giới hạn hiển thị theo trang (mỗi lần +60 từ) để mượt mà với kho từ điển lớn
+  const visible = results.slice(0, dictDisplayLimit);
+  const remaining = results.length - visible.length;
 
-  grid.innerHTML = visible
+  const cardsHtml = visible
     .map((item) => {
       const isMine = item._source === "mine";
       const statusHtml = isMine
@@ -803,6 +1585,19 @@ function renderDictionarySearch() {
       `;
     })
     .join("");
+
+  const loadMoreHtml =
+    remaining > 0
+      ? `
+      <div style="grid-column: 1 / -1; text-align:center; padding: 12px 0;">
+        <button type="button" class="btn btn-outline" data-dict-action="load-more">
+          ⬇️ Xem thêm từ (còn ${remaining} kết quả)
+        </button>
+      </div>
+    `
+      : "";
+
+  grid.innerHTML = cardsHtml + loadMoreHtml;
 }
 
 function addWordFromDictionary(dictIndex) {
@@ -852,7 +1647,8 @@ function quickAddSearchTermToForm() {
 // ---------- 4. TAB FLASHCARD ----------
 function buildFlashcardDeck(shouldShuffle = false) {
   const filter = document.getElementById("fc-filter").value;
-  let list = words.filter((w) => (filter === "all" ? true : w.status === filter));
+  const baseWords = getScopedWords();
+  let list = baseWords.filter((w) => (filter === "all" ? true : w.status === filter));
 
   if (shouldShuffle) {
     list = shuffleArray(list);
@@ -899,12 +1695,25 @@ function renderFlashcard() {
   document.getElementById("fc-meaning").textContent = w.meaning;
 
   const exampleBox = document.getElementById("fc-example-box");
-  if (w.exampleZh) {
+  const smartList = getSmartExamplesForWord(w.hanzi, w.meaning, w.exampleZh, w.exampleVi);
+  const chosenEx = smartList.length > 0 ? smartList[0] : w.exampleZh ? { zh: w.exampleZh, vi: w.exampleVi, matched: [] } : null;
+
+  if (chosenEx && chosenEx.zh) {
     exampleBox.classList.remove("hidden");
-    document.getElementById("fc-example-zh").textContent = w.exampleZh;
-    document.getElementById("fc-example-vi").textContent = w.exampleVi || "";
+    const learnedList = getLearnedWordsList();
+    document.getElementById("fc-example-zh").innerHTML = highlightChineseSentence(chosenEx.zh, w.hanzi, learnedList);
+    document.getElementById("fc-example-vi").textContent =
+      (chosenEx.vi || "") +
+      (chosenEx.matched && chosenEx.matched.length > 0
+        ? ` (✨ Kết hợp: ${chosenEx.matched
+            .slice(0, 4)
+            .map((m) => m.hanzi)
+            .join(", ")})`
+        : "");
+    exampleBox.dataset.activeZh = chosenEx.zh;
   } else {
     exampleBox.classList.add("hidden");
+    exampleBox.dataset.activeZh = "";
   }
 }
 
@@ -913,9 +1722,8 @@ function gradeCurrentFlashcard(newStatus) {
   const current = fcDeck[fcIndex];
   const target = words.find((w) => w.id === current.id);
   if (target) {
-    target.status = newStatus;
+    setWordStatusWithSrs(target, newStatus, true);
     current.status = newStatus;
-    saveWords();
   }
   showToast(`Đã đánh dấu: ${STATUS_LABELS[newStatus]}`);
   fcIndex = (fcIndex + 1) % fcDeck.length;
@@ -990,7 +1798,7 @@ function getTypingPool() {
   const mode = document.getElementById("type-mode").value;
   const filter = document.getElementById("type-filter").value;
 
-  return words.filter((w) => {
+  return getScopedWords().filter((w) => {
     if (filter !== "all" && w.status !== filter) return false;
     if ((mode === "pinyin" || mode === "both") && !(w.pinyin || "").trim()) return false;
     return true;
@@ -1095,7 +1903,10 @@ function showTypingResult(isCorrect, skipped = false, detailMsg = "") {
 
   typingState.checked = true;
   typingState.totalAnswered++;
-  if (isCorrect) typingState.score++;
+  if (isCorrect) {
+    typingState.score++;
+    recordStudyActivity(1);
+  }
 
   document.getElementById("type-score").textContent = String(typingState.score);
   document.getElementById("type-answered").textContent = String(typingState.totalAnswered);
@@ -1212,7 +2023,8 @@ function startMatchingGame() {
   const winBanner = document.getElementById("match-win");
   winBanner.classList.add("hidden");
 
-  if (words.length < 2) {
+  const pool = getScopedWords();
+  if (pool.length < 2) {
     board.classList.add("hidden");
     empty.classList.remove("hidden");
     return;
@@ -1222,8 +2034,8 @@ function startMatchingGame() {
   empty.classList.add("hidden");
 
   const requestedCount = parseInt(document.getElementById("match-count").value, 10);
-  const pairCount = Math.min(requestedCount, words.length);
-  const chosen = shuffleArray(words).slice(0, pairCount);
+  const pairCount = Math.min(requestedCount, pool.length);
+  const chosen = shuffleArray(pool).slice(0, pairCount);
 
   matchState = {
     selectedLeft: null,
@@ -1312,6 +2124,7 @@ function handleMatchTileClick(tile) {
 
       if (matchState.matchedIds.size === matchState.totalPairs) {
         stopMatchTimer();
+        recordStudyActivity(matchState.totalPairs);
         document.getElementById("match-win-summary").textContent =
           `Hoàn thành ${matchState.totalPairs} cặp trong ${formatTime(matchState.seconds)} • Số lần chọn nhầm: ${matchState.mistakes}.`;
         document.getElementById("match-win").classList.remove("hidden");
@@ -1346,7 +2159,8 @@ function nextQuizQuestion() {
   const stage = document.getElementById("quiz-stage");
   const empty = document.getElementById("quiz-empty");
 
-  if (words.length < 4) {
+  const basePool = getScopedWords();
+  if (basePool.length < 4) {
     stage.classList.add("hidden");
     empty.classList.remove("hidden");
     return;
@@ -1356,7 +2170,7 @@ function nextQuizQuestion() {
   empty.classList.add("hidden");
 
   const mode = document.getElementById("quiz-mode").value;
-  const pool = shuffleArray(words);
+  const pool = shuffleArray(basePool);
   const correct = pool[0];
   const distractors = pool.slice(1, 4);
   const options = shuffleArray([correct, ...distractors]);
@@ -1445,6 +2259,7 @@ function handleQuizAnswer(btn) {
 
   if (isRight) {
     quizState.score++;
+    recordStudyActivity(1);
     btn.classList.add("correct");
   } else {
     btn.classList.add("incorrect");
@@ -1508,6 +2323,157 @@ function bindEvents() {
     speakChinese(document.getElementById("input-example").value);
   });
 
+  // Nút gợi ý câu ví dụ kết hợp các từ đã học trong form thêm từ
+  document.getElementById("btn-suggest-example").addEventListener("click", () => {
+    const hanzi = document.getElementById("input-hanzi").value.trim();
+    const meaning = document.getElementById("input-meaning").value.trim();
+    if (!hanzi) {
+      showToast("Hãy nhập Chữ Hán trước để hệ thống gợi ý câu ví dụ!");
+      document.getElementById("input-hanzi").focus();
+      return;
+    }
+
+    const candidates = getSmartExamplesForWord(hanzi, meaning);
+    if (candidates.length === 0) return;
+
+    if (formSuggestLastHanzi !== hanzi) {
+      formSuggestIndex = 0;
+      formSuggestLastHanzi = hanzi;
+    } else {
+      formSuggestIndex = (formSuggestIndex + 1) % candidates.length;
+    }
+
+    const pick = candidates[formSuggestIndex];
+    document.getElementById("input-example").value = pick.zh;
+    document.getElementById("input-example-vi").value = pick.vi || "";
+
+    const infoEl = document.getElementById("form-suggest-info");
+    infoEl.classList.remove("hidden");
+    infoEl.textContent =
+      pick.matched.length > 0
+        ? `✨ Gợi ý ${formSuggestIndex + 1}/${candidates.length} — Kết hợp ${pick.matched.length} từ bạn đã học: ${pick.matched
+            .slice(0, 6)
+            .map((m) => m.hanzi)
+            .join(", ")} (bấm lại để đổi câu khác)`
+        : `✨ Gợi ý ${formSuggestIndex + 1}/${candidates.length} (bấm lại để đổi câu khác)`;
+  });
+
+  // Thanh banner scope bài học HSK 3.0
+  document.getElementById("btn-scope-back").addEventListener("click", () => {
+    if (activeLessonScopeId) selectedLessonId = activeLessonScopeId;
+    switchTab("roadmap");
+  });
+  document.getElementById("btn-scope-clear").addEventListener("click", () => {
+    activeLessonScopeId = null;
+    updateLessonScopeBanner();
+    switchTab(activeTab);
+    showToast("Đã chuyển về luyện tập toàn bộ kho từ vựng.");
+  });
+
+  // Tab Lộ trình HSK 3.0, Streak & SRS
+  document.getElementById("today-goal-select").addEventListener("change", (e) => {
+    activityData.goal = parseInt(e.target.value, 10) || 10;
+    saveActivity();
+  });
+  document.getElementById("btn-srs-start").addEventListener("click", startSrsSession);
+  document.getElementById("btn-srs-close").addEventListener("click", () => {
+    document.getElementById("srs-review-box").classList.add("hidden");
+  });
+  document.getElementById("btn-srs-speak").addEventListener("click", () => {
+    if (srsCurrentWord) speakChinese(srsCurrentWord.hanzi);
+  });
+  document.getElementById("btn-srs-speak-slow").addEventListener("click", () => {
+    if (srsCurrentWord) speakChinese(srsCurrentWord.hanzi, 0.6);
+  });
+  document.getElementById("btn-srs-reveal").addEventListener("click", () => {
+    document.getElementById("btn-srs-reveal").classList.add("hidden");
+    document.getElementById("srs-answer-area").classList.remove("hidden");
+  });
+  document.getElementById("srs-review-box").addEventListener("click", (e) => {
+    const speakBtn = e.target.closest("button[data-srs-speak-ex]");
+    if (speakBtn) {
+      speakChinese(speakBtn.dataset.srsSpeakEx);
+      return;
+    }
+    const gradeBtn = e.target.closest("button[data-srs-grade]");
+    if (gradeBtn) {
+      gradeSrsCard(gradeBtn.dataset.srsGrade);
+    }
+  });
+
+  document.getElementById("hsk-lesson-grid").addEventListener("click", (e) => {
+    const card = e.target.closest("button[data-open-lesson]");
+    if (!card) return;
+    selectedLessonId = card.dataset.openLesson;
+    renderRoadmapView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  document.getElementById("btn-lesson-back").addEventListener("click", () => {
+    dialogueStopFlag = true;
+    selectedLessonId = null;
+    renderRoadmapView();
+  });
+
+  document.getElementById("btn-lesson-import-all").addEventListener("click", () => {
+    const lesson = getHsk3Roadmap().find((l) => l.id === selectedLessonId);
+    if (lesson) {
+      ensureLessonWordsInVocab(lesson, false);
+      renderRoadmapView();
+    }
+  });
+
+  document.getElementById("btn-play-dialogue").addEventListener("click", playLessonDialogue);
+
+  document.getElementById("hsk-lesson-detail").addEventListener("click", (e) => {
+    const launchBtn = e.target.closest("button[data-lesson-launch]");
+    if (launchBtn) {
+      launchLessonExercise(launchBtn.dataset.lessonLaunch);
+      return;
+    }
+    const speakBtn = e.target.closest("button[data-lesson-speak]");
+    if (speakBtn) {
+      speakChinese(speakBtn.dataset.lessonSpeak);
+      return;
+    }
+    const slowBtn = e.target.closest("button[data-lesson-speak-slow]");
+    if (slowBtn) {
+      speakChinese(slowBtn.dataset.lessonSpeakSlow, 0.6);
+      return;
+    }
+    const statusBtn = e.target.closest("button[data-lesson-set-status]");
+    if (statusBtn) {
+      const card = statusBtn.closest(".word-card");
+      const hanzi = card?.dataset.lessonHanzi;
+      const newStatus = statusBtn.dataset.lessonSetStatus;
+      const lesson = getHsk3Roadmap().find((l) => l.id === selectedLessonId);
+      if (!hanzi || !lesson) return;
+
+      let target = words.find((w) => w.hanzi.trim() === hanzi.trim());
+      if (!target) {
+        const lw = lesson.words.find((item) => item.hanzi.trim() === hanzi.trim());
+        if (!lw) return;
+        target = {
+          id: generateId(),
+          hanzi: lw.hanzi,
+          pinyin: lw.pinyin,
+          meaning: lw.meaning,
+          topic: `HSK 3.0 - Bài ${lesson.order}`,
+          exampleZh: lw.exampleZh || "",
+          exampleVi: lw.exampleVi || "",
+          status: "unlearned",
+          srsLevel: 0,
+          nextReviewAt: null,
+          createdAt: Date.now(),
+        };
+        words.unshift(target);
+      }
+      setWordStatusWithSrs(target, newStatus, true);
+      renderRoadmapView();
+      showToast(`"${hanzi}" → ${STATUS_LABELS[newStatus]}`);
+    }
+  });
+
   // Thanh chèn nhanh dấu Pinyin (Form thêm từ)
   document.querySelectorAll("#word-form .tone-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1549,6 +2515,11 @@ function bindEvents() {
 
   // Sự kiện trên danh sách thẻ từ vựng (Event Delegation)
   document.getElementById("vocab-grid").addEventListener("click", (e) => {
+    const smartSpeakBtn = e.target.closest("button[data-vocab-smart-speak]");
+    if (smartSpeakBtn) {
+      speakChinese(smartSpeakBtn.dataset.vocabSmartSpeak);
+      return;
+    }
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
     const card = btn.closest(".word-card");
@@ -1564,8 +2535,7 @@ function bindEvents() {
     if (action === "set-status") {
       const newStatus = btn.dataset.status;
       if (["unlearned", "learned", "mastered"].includes(newStatus)) {
-        word.status = newStatus;
-        saveWords();
+        setWordStatusWithSrs(word, newStatus, true);
         renderVocabList();
         showToast(`"${word.hanzi}" → ${STATUS_LABELS[newStatus]}`);
       }
@@ -1597,7 +2567,12 @@ function bindEvents() {
   });
   document.getElementById("btn-fc-speak-example").addEventListener("click", (e) => {
     e.stopPropagation();
-    if (fcDeck[fcIndex]) speakChinese(fcDeck[fcIndex].exampleZh);
+    const activeZh = document.getElementById("fc-example-box").dataset.activeZh;
+    if (activeZh) {
+      speakChinese(activeZh);
+    } else if (fcDeck[fcIndex]) {
+      speakChinese(fcDeck[fcIndex].exampleZh);
+    }
   });
 
   document.getElementById("fc-filter").addEventListener("change", () => buildFlashcardDeck(false));
@@ -1640,9 +2615,8 @@ function bindEvents() {
     const newStatus = btn.dataset.setStatus;
     const target = words.find((w) => w.id === typingState.currentWord.id);
     if (target) {
-      target.status = newStatus;
+      setWordStatusWithSrs(target, newStatus, true);
       typingState.currentWord.status = newStatus;
-      saveWords();
       updateTypingQuickStatusButtons(newStatus);
       showToast(`Đã đánh dấu "${target.hanzi}": ${STATUS_LABELS[newStatus]}`);
     }
@@ -1686,12 +2660,22 @@ function bindEvents() {
   });
 
   // Tab Tìm kiếm & Tra từ điển
-  document.getElementById("dict-search-input").addEventListener("input", renderDictionarySearch);
-  document.getElementById("dict-scope").addEventListener("change", renderDictionarySearch);
-  document.getElementById("dict-topic-filter").addEventListener("change", renderDictionarySearch);
+  document.getElementById("dict-search-input").addEventListener("input", () => {
+    dictDisplayLimit = 60;
+    renderDictionarySearch();
+  });
+  document.getElementById("dict-scope").addEventListener("change", () => {
+    dictDisplayLimit = 60;
+    renderDictionarySearch();
+  });
+  document.getElementById("dict-topic-filter").addEventListener("change", () => {
+    dictDisplayLimit = 60;
+    renderDictionarySearch();
+  });
   document.getElementById("btn-dict-clear").addEventListener("click", () => {
     const input = document.getElementById("dict-search-input");
     input.value = "";
+    dictDisplayLimit = 60;
     input.focus();
     renderDictionarySearch();
   });
@@ -1699,8 +2683,13 @@ function bindEvents() {
   document.getElementById("dict-results-grid").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-dict-action]");
     if (!btn) return;
-    const card = btn.closest(".word-card");
     const action = btn.dataset.dictAction;
+    if (action === "load-more") {
+      dictDisplayLimit += 60;
+      renderDictionarySearch();
+      return;
+    }
+    const card = btn.closest(".word-card");
 
     if (action === "speak") speakChinese(card?.dataset.hanzi || "");
     if (action === "speak-slow") speakChinese(card?.dataset.hanzi || "", 0.6);
@@ -1739,6 +2728,7 @@ function bindEvents() {
 // ---------- KHỞI CHẠY ỨNG DỤNG ----------
 initSpeech();
 updateStats();
+updateStreakUI();
 populateTopicFilter();
 populateDictTopicFilter();
 renderVocabList();

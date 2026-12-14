@@ -142,6 +142,12 @@ body {
   color: var(--success);
 }
 
+.stat-streak {
+  background: #fff3ea;
+  border-color: #f8cfb2;
+  color: #c75114;
+}
+
 .main-nav {
   display: flex;
   align-items: center;
@@ -226,6 +232,59 @@ body {
   border-radius: var(--radius-sm);
   margin-bottom: 16px;
   font-size: 0.9rem;
+}
+
+.lesson-scope-banner {
+  background: var(--info-soft);
+  border: 1px solid #bcd7f4;
+  color: var(--info);
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+
+.label-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.label-with-action label {
+  margin-bottom: 0;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.link-btn:hover {
+  background: var(--primary-soft);
+}
+
+.suggest-info {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--success);
+  background: var(--success-soft);
+  border: 1px solid #cdecd9;
+  border-radius: 8px;
+  padding: 6px 10px;
 }
 
 /* ---------- Buttons & Inputs ---------- */
@@ -769,6 +828,321 @@ select:focus {
   border: 1px solid #bdd8f4;
 }
 
+/* ---------- Tab 1.2: HSK 3.0 Roadmap, Streak & SRS ---------- */
+.roadmap-dashboard {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.roadmap-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.hsk-pill {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+
+.big-pct {
+  font-size: 1.7rem;
+  color: var(--primary);
+}
+
+.streak-fire {
+  font-size: 1.05rem;
+  color: #c75114;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #ede7de;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), #e06154);
+  transition: width 0.35s ease;
+}
+
+.progress-fill.fill-warm {
+  background: linear-gradient(90deg, #e07b24, #f0a830);
+}
+
+.progress-fill.fill-done {
+  background: linear-gradient(90deg, var(--success), #33a874);
+}
+
+.roadmap-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.srs-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  background: linear-gradient(135deg, #fffdfb, #fdf5ef);
+  border-color: #f0d7c5;
+}
+
+.srs-banner h3 {
+  font-size: 1.02rem;
+  margin-bottom: 3px;
+}
+
+.srs-review-box {
+  max-width: 680px;
+  margin: 0 auto 22px;
+  border: 2px solid #ecc6b0;
+}
+
+.srs-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.srs-card-body {
+  text-align: center;
+  padding: 6px 8px 12px;
+}
+
+.srs-answer-area {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border);
+}
+
+.srs-grade-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lesson-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.lesson-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  text-align: left;
+  font-family: inherit;
+  width: 100%;
+}
+
+.lesson-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+  border-color: #d6c8b6;
+}
+
+.lesson-card.is-done {
+  border-left: 4px solid var(--success);
+}
+
+.lesson-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lesson-card h3 {
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.lesson-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.lesson-preview-hanzi {
+  font-family: var(--font-zh);
+  font-size: 0.92rem;
+  color: var(--primary);
+  background: var(--surface-soft);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #f0ebe3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lesson-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lesson-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.lesson-steps-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.lesson-extras-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.grammar-list,
+.dialogue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.grammar-item,
+.dialogue-line {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.grammar-pattern {
+  font-family: var(--font-zh);
+  font-weight: 700;
+  color: var(--primary);
+  font-size: 0.98rem;
+}
+
+.grammar-explain {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.dialogue-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dialogue-speaker {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.dialogue-text {
+  flex: 1;
+}
+
+.dialogue-pinyin {
+  font-size: 0.82rem;
+  color: var(--primary);
+}
+
+.lesson-words-head h3 {
+  font-size: 1.04rem;
+}
+
+/* Hộp câu ví dụ thông minh (tô sáng từ mới + từ đã học) */
+.smart-example-box {
+  background: #f9fcfa;
+  border: 1px solid #cde5d6;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  text-align: left;
+  margin-top: 4px;
+}
+
+.smart-example-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--success);
+  margin-bottom: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hl-target {
+  color: var(--primary);
+  font-weight: 700;
+  background: var(--primary-soft);
+  padding: 0 3px;
+  border-radius: 4px;
+}
+
+.hl-learned {
+  color: var(--success);
+  font-weight: 600;
+  border-bottom: 2px dotted #68be92;
+  cursor: help;
+}
+
+.smart-used-list {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
 /* ---------- Exercise Shared Toolbar ---------- */
 .exercise-toolbar {
   display: flex;
@@ -1245,7 +1619,9 @@ select:focus {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 860px) {
-  .vocab-layout {
+  .vocab-layout,
+  .roadmap-dashboard,
+  .lesson-extras-grid {
     grid-template-columns: 1fr;
   }
 
