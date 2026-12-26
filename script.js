@@ -440,6 +440,8 @@ function updateStreakUI() {
 
   const headerStreak = document.getElementById("stat-streak");
   if (headerStreak) headerStreak.textContent = String(streak);
+  const mobileStreak = document.getElementById("mobile-streak-mini");
+  if (mobileStreak) mobileStreak.textContent = String(streak);
 
   const streakDays = document.getElementById("streak-days");
   if (streakDays) streakDays.textContent = String(streak);
@@ -706,6 +708,8 @@ function updateStats() {
   const mastered = words.filter((w) => w.status === "mastered").length;
 
   document.getElementById("stat-total").textContent = total;
+  const mobileTotal = document.getElementById("mobile-total-mini");
+  if (mobileTotal) mobileTotal.textContent = String(total);
   document.getElementById("stat-unlearned").textContent = unlearned;
   document.getElementById("stat-learned").textContent = learned;
   document.getElementById("stat-mastered").textContent = mastered;
@@ -2545,6 +2549,15 @@ function bindEvents() {
   // Thanh chuyển 3 bài tập nhanh trên điện thoại
   document.querySelectorAll("#mobile-practice-switcher .practice-pill").forEach((pill) => {
     pill.addEventListener("click", () => switchTab(pill.dataset.tab));
+  });
+
+  // Thu gọn / Mở rộng menu đầu trang (Hồ sơ, Thống kê, Giọng đọc) trên điện thoại
+  document.getElementById("btn-mobile-header-toggle").addEventListener("click", () => {
+    const header = document.getElementById("site-header");
+    const btn = document.getElementById("btn-mobile-header-toggle");
+    const isCompact = header.classList.toggle("mobile-header-compact");
+    btn.textContent = isCompact ? "⚙️ Menu ▾" : "✕ Thu gọn";
+    btn.setAttribute("aria-expanded", isCompact ? "false" : "true");
   });
 
   // Thu gọn / Mở rộng form thêm từ trên điện thoại

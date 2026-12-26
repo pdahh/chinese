@@ -1674,8 +1674,16 @@ select:focus {
 /* ---------- Mobile-only Controls (ẩn trên máy tính) ---------- */
 .mobile-only-btn,
 .mobile-bottom-nav,
-.mobile-practice-switcher {
+.mobile-practice-switcher,
+.mobile-top-actions {
   display: none;
+}
+
+.header-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 /* ---------- Responsive (Tablet & Điện thoại) ---------- */
@@ -1726,19 +1734,56 @@ select:focus {
   }
 
   .header-inner {
-    padding-top: 12px;
-    padding-bottom: 10px;
-    gap: 10px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    gap: 8px;
+  }
+
+  .header-brand-row {
+    width: 100%;
+  }
+
+  .brand .subtitle {
+    display: none;
   }
 
   .brand-seal {
-    width: 38px;
-    height: 38px;
-    font-size: 20px;
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    border-radius: 8px;
   }
 
   .brand h1 {
-    font-size: 1.12rem;
+    font-size: 1.05rem;
+  }
+
+  .mobile-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .mobile-mini-stat {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    white-space: nowrap;
+  }
+
+  .mobile-mini-stat strong {
+    color: var(--text);
+  }
+
+  /* Mặc định trên điện thoại thu gọn Hồ sơ + Thống kê + Giọng đọc vào nút "⚙️ Menu" */
+  .site-header.mobile-header-compact .profile-bar,
+  .site-header.mobile-header-compact .stats-bar,
+  .site-header.mobile-header-compact .main-nav {
+    display: none;
   }
 
   .profile-bar {

@@ -14,19 +14,37 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <!-- Phần đầu trang (Header) -->
-  <header class="site-header">
+  <header id="site-header" class="site-header mobile-header-compact">
     <div class="container header-inner">
-      <a href="index.html" class="brand" title="Về trang chủ HanyuNote">
-        <div class="brand-seal" aria-hidden="true">汉</div>
-        <div>
-          <h1>HanyuNote</h1>
-          <p class="subtitle">Sổ từ vựng & luyện tập tiếng Trung cá nhân</p>
+      <div class="header-brand-row">
+        <a href="index.html" class="brand" title="Về trang chủ HanyuNote">
+          <div class="brand-seal" aria-hidden="true">汉</div>
+          <div>
+            <h1>HanyuNote</h1>
+            <p class="subtitle">Sổ từ vựng & luyện tập tiếng Trung cá nhân</p>
+          </div>
+        </a>
+
+        <!-- Thanh tóm tắt siêu gọn chỉ hiện trên điện thoại -->
+        <div class="mobile-top-actions">
+          <span class="mobile-mini-stat" title="Tổng từ / Chuỗi ngày">
+            📚 <strong id="mobile-total-mini">0</strong> · 🔥 <strong id="mobile-streak-mini">0</strong>
+          </span>
+          <button
+            type="button"
+            id="btn-mobile-header-toggle"
+            class="mini-btn"
+            aria-expanded="false"
+            title="Mở Hồ sơ, Thống kê & Cài đặt giọng đọc"
+          >
+            ⚙️ Menu ▾
+          </button>
         </div>
-      </a>
+      </div>
 
       <!-- Chuyển đổi hồ sơ người học (nhiều người dùng chung máy) -->
       <div class="profile-bar" aria-label="Hồ sơ người học">
@@ -798,8 +816,8 @@
   <!-- Toast thông báo nhỏ -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="hsk3_roadmap.js?v=8"></script>
-  <script src="dictionary.js?v=8"></script>
-  <script src="script.js?v=8"></script>
+  <script src="hsk3_roadmap.js?v=9"></script>
+  <script src="dictionary.js?v=9"></script>
+  <script src="script.js?v=9"></script>
 </body>
 </html>
