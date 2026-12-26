@@ -2,7 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#c43c35" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="HanyuNote" />
   <title>HanyuNote — Web Học Tiếng Trung Cá Nhân</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10,7 +14,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <!-- Phần đầu trang (Header) -->
@@ -100,17 +104,36 @@
       </div>
     </div>
 
+    <!-- Thanh chuyển nhanh 3 bài tập trên điện thoại (chỉ hiện trên mobile khi ở tab Luyện tập) -->
+    <div id="mobile-practice-switcher" class="mobile-practice-switcher hidden" aria-label="Chọn bài tập">
+      <button type="button" class="practice-pill" data-tab="typing">✍️ Viết đáp án</button>
+      <button type="button" class="practice-pill" data-tab="matching">🧩 Ghép thẻ</button>
+      <button type="button" class="practice-pill" data-tab="quiz">🎧 Trắc nghiệm</button>
+    </div>
+
     <!-- ==========================================
          TAB 1: KHO TỪ VỰNG & THÊM TỪ MỚI
          ========================================== -->
     <section id="tab-vocab" class="tab-panel active">
       <div class="vocab-layout">
-        <!-- Form nhập từ mới -->
-        <aside class="card form-card">
-          <div class="card-header">
+        <!-- Form nhập từ mới (tự thu gọn trên điện thoại để thấy danh sách từ ngay) -->
+        <aside id="vocab-form-card" class="card form-card mobile-collapsed">
+          <div class="card-header form-card-head">
             <h2 id="form-title">➕ Thêm từ mới</h2>
-            <button type="button" id="btn-cancel-edit" class="btn btn-ghost btn-sm hidden">Hủy sửa</button>
+            <div class="toolbar-group">
+              <button type="button" id="btn-cancel-edit" class="btn btn-ghost btn-sm hidden">Hủy sửa</button>
+              <button
+                type="button"
+                id="btn-toggle-mobile-form"
+                class="btn btn-soft btn-sm mobile-only-btn"
+                aria-expanded="false"
+              >
+                Mở rộng ▾
+              </button>
+            </div>
           </div>
+
+          <div id="word-form-collapsible" class="form-collapsible">
 
           <form id="word-form" autocomplete="off">
             <input type="hidden" id="edit-id" value="" />
@@ -252,6 +275,7 @@
                 🗑️ Xóa sạch về 0 từ
               </button>
             </div>
+          </div>
           </div>
         </aside>
 
@@ -505,7 +529,7 @@
                 <button type="button" id="btn-fc-speak" class="btn btn-soft">🔊 Nghe phát âm</button>
                 <button type="button" id="btn-fc-speak-slow" class="btn btn-soft">🐢 Nghe chậm</button>
               </div>
-              <p class="fc-hint">Bấm vào thẻ (hoặc phím Space) để lật xem nghĩa</p>
+              <p class="fc-hint">Bấm vào thẻ để lật • Vuốt trái/phải (hoặc phím mũi tên) để đổi thẻ</p>
             </div>
 
             <!-- Mặt sau -->
@@ -747,11 +771,35 @@
     </div>
   </footer>
 
+  <!-- Thanh điều hướng cố định dưới đáy cho điện thoại (kiểu ứng dụng di động) -->
+  <nav class="mobile-bottom-nav" aria-label="Điều hướng điện thoại">
+    <button type="button" class="mnav-btn active" data-mobile-nav="vocab">
+      <span class="mnav-icon">📚</span>
+      <span class="mnav-label">Kho từ</span>
+    </button>
+    <button type="button" class="mnav-btn" data-mobile-nav="roadmap">
+      <span class="mnav-icon">🗺️</span>
+      <span class="mnav-label">HSK 3.0</span>
+    </button>
+    <button type="button" class="mnav-btn" data-mobile-nav="search">
+      <span class="mnav-icon">🔍</span>
+      <span class="mnav-label">Tra từ</span>
+    </button>
+    <button type="button" class="mnav-btn" data-mobile-nav="flashcard">
+      <span class="mnav-icon">🃏</span>
+      <span class="mnav-label">Thẻ nhớ</span>
+    </button>
+    <button type="button" class="mnav-btn" data-mobile-nav="practice">
+      <span class="mnav-icon">🎯</span>
+      <span class="mnav-label">Luyện tập</span>
+    </button>
+  </nav>
+
   <!-- Toast thông báo nhỏ -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="hsk3_roadmap.js?v=7"></script>
-  <script src="dictionary.js?v=7"></script>
-  <script src="script.js?v=7"></script>
+  <script src="hsk3_roadmap.js?v=8"></script>
+  <script src="dictionary.js?v=8"></script>
+  <script src="script.js?v=8"></script>
 </body>
 </html>

@@ -113,6 +113,7 @@ let profilesMeta = loadProfilesMeta();
 let words = loadWords();
 let activityData = loadActivity();
 let activeTab = "vocab";
+let lastPracticeTab = "typing";
 let speechVoice = null;
 
 // Trạng thái Lộ trình HSK 3.0, Scope bài học & SRS
@@ -710,6 +711,34 @@ function updateStats() {
   document.getElementById("stat-mastered").textContent = mastered;
 }
 
+function setMobileFormExpanded(expanded) {
+  const card = document.getElementById("vocab-form-card");
+  const btn = document.getElementById("btn-toggle-mobile-form");
+  if (!card || !btn) return;
+  card.classList.toggle("mobile-collapsed", !expanded);
+  btn.textContent = expanded ? "Thu gọn ▴" : "Mở rộng ▾";
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+}
+
+function updateMobileNavigation(tabName) {
+  const isPractice = ["typing", "matching", "quiz"].includes(tabName);
+  if (isPractice) lastPracticeTab = tabName;
+
+  document.querySelectorAll(".mnav-btn").forEach((btn) => {
+    const key = btn.dataset.mobileNav;
+    const isActive = key === "practice" ? isPractice : key === tabName;
+    btn.classList.toggle("active", isActive);
+  });
+
+  const switcher = document.getElementById("mobile-practice-switcher");
+  if (switcher) {
+    switcher.classList.toggle("hidden", !isPractice);
+    switcher.querySelectorAll(".practice-pill").forEach((pill) => {
+      pill.classList.toggle("active", pill.dataset.tab === tabName);
+    });
+  }
+}
+
 function switchTab(tabName) {
   stopMatchTimer();
   activeTab = tabName;
@@ -719,6 +748,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${tabName}`);
   });
+  updateMobileNavigation(tabName);
 
   // Khởi tạo / cập nhật bài tập mỗi khi chuyển sang tab tương ứng
   dialogueStopFlag = true;
@@ -727,12 +757,19 @@ function switchTab(tabName) {
   if (tabName === "roadmap") renderRoadmapView();
   if (tabName === "search") {
     renderDictionarySearch();
-    setTimeout(() => document.getElementById("dict-search-input")?.focus(), 50);
+    // Chỉ tự focus ô tìm kiếm trên máy tính để không tự bật bàn phím ảo trên điện thoại
+    if (window.innerWidth > 768) {
+      setTimeout(() => document.getElementById("dict-search-input")?.focus(), 50);
+    }
   }
   if (tabName === "flashcard") buildFlashcardDeck(false);
   if (tabName === "typing") nextTypingQuestion(true);
   if (tabName === "matching") startMatchingGame();
   if (tabName === "quiz") nextQuizQuestion();
+
+  if (window.innerWidth <= 768) {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
 
 // ---------- ENGINE CÂU VÍ DỤ KẾT HỢP TỪ ĐÃ HỌC (i+1) ----------
@@ -1144,6 +1181,8 @@ function startEditWord(id) {
   document.getElementById("form-title").textContent = "✏️ Chỉnh sửa từ vựng";
   document.getElementById("btn-save-word").textContent = "Cập nhật từ";
   document.getElementById("btn-cancel-edit").classList.remove("hidden");
+  setMobileFormExpanded(true);
+  document.getElementById("vocab-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   document.getElementById("input-hanzi").focus();
 }
 
@@ -1811,6 +1850,7 @@ function quickAddSearchTermToForm() {
   const term = document.getElementById("dict-search-input").value.trim();
   switchTab("vocab");
   resetWordForm();
+  setMobileFormExpanded(true);
   if (!term) return;
 
   // Nếu chứa ký tự chữ Hán -> điền sẵn vào ô Chữ Hán, ngược lại điền vào Nghĩa tiếng Việt
@@ -2485,9 +2525,33 @@ function handleQuizAnswer(btn) {
 
 // ---------- 7. GẮN SỰ KIỆN (EVENT LISTENERS) ----------
 function bindEvents() {
-  // Chuyển tab
+  // Chuyển tab (Máy tính)
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Chuyển tab (Thanh điều hướng cố định dưới đáy trên điện thoại)
+  document.querySelectorAll(".mnav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.mobileNav;
+      if (target === "practice") {
+        switchTab(lastPracticeTab);
+      } else {
+        switchTab(target);
+      }
+    });
+  });
+
+  // Thanh chuyển 3 bài tập nhanh trên điện thoại
+  document.querySelectorAll("#mobile-practice-switcher .practice-pill").forEach((pill) => {
+    pill.addEventListener("click", () => switchTab(pill.dataset.tab));
+  });
+
+  // Thu gọn / Mở rộng form thêm từ trên điện thoại
+  document.getElementById("btn-toggle-mobile-form").addEventListener("click", () => {
+    const card = document.getElementById("vocab-form-card");
+    const isCollapsed = card.classList.contains("mobile-collapsed");
+    setMobileFormExpanded(isCollapsed);
   });
 
   // Form thêm/sửa từ
@@ -2739,10 +2803,46 @@ function bindEvents() {
     }
   });
 
-  // Flashcard controls
+  // Flashcard controls (kèm vuốt trái/phải đổi thẻ trên điện thoại)
   const flashcardEl = document.getElementById("flashcard");
+  let fcTouchStartX = 0;
+  let fcTouchStartY = 0;
+  let fcSwipedRecently = false;
+
+  flashcardEl.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!e.touches.length) return;
+      fcTouchStartX = e.touches[0].clientX;
+      fcTouchStartY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+
+  flashcardEl.addEventListener(
+    "touchend",
+    (e) => {
+      if (!e.changedTouches.length || !fcDeck.length) return;
+      const dx = e.changedTouches[0].clientX - fcTouchStartX;
+      const dy = e.changedTouches[0].clientY - fcTouchStartY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        fcSwipedRecently = true;
+        setTimeout(() => {
+          fcSwipedRecently = false;
+        }, 300);
+        if (dx < 0) {
+          fcIndex = (fcIndex + 1) % fcDeck.length;
+        } else {
+          fcIndex = (fcIndex - 1 + fcDeck.length) % fcDeck.length;
+        }
+        renderFlashcard();
+      }
+    },
+    { passive: true }
+  );
+
   flashcardEl.addEventListener("click", (e) => {
-    if (e.target.closest("button")) return; // Không lật khi bấm nút nghe âm thanh
+    if (fcSwipedRecently || e.target.closest("button")) return; // Không lật khi vừa vuốt hoặc bấm nút nghe
     flashcardEl.classList.toggle("flipped");
   });
 

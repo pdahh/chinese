@@ -40,6 +40,16 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+select,
+input {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .container {
@@ -1658,10 +1668,17 @@ select:focus {
   border-radius: 10px;
   font-size: 0.88rem;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
-  z-index: 100;
+  z-index: 120;
 }
 
-/* ---------- Responsive ---------- */
+/* ---------- Mobile-only Controls (ẩn trên máy tính) ---------- */
+.mobile-only-btn,
+.mobile-bottom-nav,
+.mobile-practice-switcher {
+  display: none;
+}
+
+/* ---------- Responsive (Tablet & Điện thoại) ---------- */
 @media (max-width: 860px) {
   .vocab-layout,
   .roadmap-dashboard,
@@ -1673,18 +1690,401 @@ select:focus {
     position: static;
   }
 
+  .mobile-only-btn {
+    display: inline-flex;
+  }
+
+  .form-card.mobile-collapsed {
+    padding: 14px 16px;
+  }
+
+  .form-card.mobile-collapsed .form-card-head {
+    margin-bottom: 0;
+  }
+
+  .form-card.mobile-collapsed .form-collapsible {
+    display: none;
+  }
+
   .audio-settings {
     margin-left: 0;
   }
 }
 
-@media (max-width: 620px) {
-  .match-board,
-  .quiz-options {
+@media (max-width: 768px) {
+  body {
+    padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+
+  .container {
+    padding: 0 12px;
+  }
+
+  /* Tắt sticky header để tránh chiếm nửa màn hình điện thoại */
+  .site-header {
+    position: static;
+  }
+
+  .header-inner {
+    padding-top: 12px;
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+
+  .brand-seal {
+    width: 38px;
+    height: 38px;
+    font-size: 20px;
+  }
+
+  .brand h1 {
+    font-size: 1.12rem;
+  }
+
+  .profile-bar {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .profile-bar select {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
+  }
+
+  /* Thanh thống kê gọn gàng dạng lưới cuộn ngang hoặc 5 ô nhỏ */
+  .stats-bar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .stat-pill {
+    padding: 6px 8px;
+    font-size: 0.78rem;
+    justify-content: space-between;
+  }
+
+  .stat-pill strong {
+    font-size: 0.92rem;
+  }
+
+  .stat-streak {
+    grid-column: span 2;
+  }
+
+  /* Ẩn hàng tab ngang trên đầu vì đã có thanh điều hướng cố định dưới đáy */
+  .main-nav {
+    padding-bottom: 10px;
+  }
+
+  .main-nav .nav-tab {
+    display: none;
+  }
+
+  .audio-settings {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .audio-settings select {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Chống iOS Safari tự phóng to khi bấm vào ô nhập liệu */
+  input[type="text"],
+  input[type="search"],
+  select {
+    font-size: 16px;
+  }
+
+  .main-content {
+    padding-top: 14px;
+    padding-bottom: 24px;
+  }
+
+  .card {
+    padding: 15px;
+    border-radius: 12px;
+  }
+
+  /* Thanh chuyển 3 bài tập trên điện thoại */
+  .mobile-practice-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 5px;
+  }
+
+  .practice-pill {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 9px 6px;
+    border-radius: 9px;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .practice-pill.active {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  /* Thanh điều hướng đáy cố định (giống app di động) */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    padding: 4px 4px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 18px rgba(31, 36, 40, 0.08);
+  }
+
+  .mnav-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 2px;
+    border-radius: 10px;
+    cursor: pointer;
+    min-height: 50px;
+  }
+
+  .mnav-icon {
+    font-size: 1.2rem;
+    line-height: 1;
+  }
+
+  .mnav-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+
+  .mnav-btn.active {
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  /* Thanh dấu thanh điệu dễ bấm bằng ngón tay (4 hàng x 6 cột) */
+  .tone-bar {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+  }
+
+  .tone-btn {
+    padding: 7px 0;
+    font-size: 0.96rem;
+    text-align: center;
+  }
+
+  /* Lưới từ vựng & bài học 1 cột vừa khít điện thoại */
+  .vocab-grid,
+  .lesson-grid {
     grid-template-columns: 1fr;
   }
 
+  .toolbar-card {
+    padding: 12px;
+  }
+
+  .filter-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .filter-row select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mini-btn {
+    padding: 7px 10px;
+    font-size: 0.82rem;
+    min-height: 36px;
+  }
+
+  .word-hanzi {
+    font-size: 1.75rem;
+  }
+
+  .exercise-toolbar {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .toolbar-group {
+    width: 100%;
+  }
+
+  .toolbar-group select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Flashcard tối ưu cho cảm ứng & nội dung dài */
+  .flashcard {
+    height: 350px;
+  }
+
+  .flashcard-face {
+    padding: 20px 16px;
+    overflow-y: auto;
+    justify-content: flex-start;
+    padding-top: 26px;
+  }
+
+  .fc-hanzi {
+    font-size: 3.1rem;
+  }
+
+  .fc-meaning {
+    font-size: 1.32rem;
+  }
+
   .fc-controls {
-    justify-content: center;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .fc-grade-btns {
+    grid-column: 1 / -1;
+    order: -1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .fc-grade-btns .btn {
+    padding: 10px 6px;
+    font-size: 0.82rem;
+  }
+
+  /* Matching giữ nguyên 2 cột song song để ghép ngay không phải cuộn lên xuống */
+  .match-board {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .match-col-title {
+    font-size: 0.78rem;
+    margin-bottom: 6px;
+  }
+
+  .match-list {
+    gap: 8px;
+  }
+
+  .match-tile {
+    padding: 11px 9px;
+    border-radius: 11px;
+    min-height: 58px;
+    gap: 4px;
+  }
+
+  .match-hanzi {
+    font-size: 1.18rem;
+  }
+
+  .match-pinyin {
+    font-size: 0.74rem;
+  }
+
+  .match-vi {
+    font-size: 0.86rem;
+    line-height: 1.3;
+  }
+
+  /* Quiz & Typing trên điện thoại */
+  .quiz-card,
+  .typing-card {
+    padding: 16px;
+  }
+
+  .quiz-options {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .quiz-opt {
+    padding: 14px 12px;
+  }
+
+  .typing-submit-row {
+    flex-direction: column;
+  }
+
+  .typing-submit-row .btn {
+    width: 100%;
+  }
+
+  /* Lộ trình HSK 3.0 & SRS trên điện thoại */
+  .lesson-steps-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .lesson-steps-bar #btn-lesson-import-all {
+    grid-column: 1 / -1;
+  }
+
+  .lesson-steps-bar .btn {
+    padding: 10px 8px;
+    font-size: 0.82rem;
+  }
+
+  .srs-grade-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .search-big-row {
+    gap: 6px;
+  }
+
+  .site-footer {
+    padding: 12px 0;
+    font-size: 0.76rem;
+  }
+
+  /* Toast nổi ngay phía trên thanh điều hướng đáy */
+  .toast {
+    left: 14px;
+    right: 14px;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    text-align: center;
   }
 }
